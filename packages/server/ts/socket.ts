@@ -1,55 +1,84 @@
 import { Server as ioServer } from 'socket.io';
 import type { Socket, Namespace } from 'socket.io';
 import type { Client, Server } from 'types';
-import { gamesAtom } from './store';
-import { useAtom } from 'jotai';
+import { createGame, useStore } from './store';
 
-const bindSocket = (hex: Namespace) => (socket: Socket) => ({
-  on: <T extends Client.EventType>(eventType: T, listener: (event: Client.Event<T>) => void) => {
+type ServerNamespace = Namespace<Client.EventHandlers, Server.EventHandlers>;
+type ServerSocket = Socket<Client.EventHandlers, Server.EventHandlers>;
+
+const bindSocket = (hex: ServerNamespace) => (socket: ServerSocket) => ({
+  on: <T extends Client.EventType>(eventType: T, listener: Client.EventHandler<T>) => {
     socket.on(eventType, ((event: Client.Event<T>) => {
       if (process.env.NODE_ENV === 'development') {
-        console.log(`received event of eventType: ${eventType}`, event);
+        console.log(`📩 Received event of eventType: ${eventType}`, event);
       }
 
       listener(event);
     }) as any);
   },
-  to: (destination: Socket | Namespace | string) => ({
+  to: (destination: ServerSocket | ServerNamespace | string) => ({
     emit: <T extends Server.EventType>(eventType: T, event: Server.Event<T>) => {
       const namespace = typeof destination === 'string' ? hex.to(destination) : destination;
 
       if (process.env.NODE_ENV === 'development') {
         console.log(
-          `sending ${
+          `📤 Sending ${
             typeof destination === 'string' ? `to everyone in room: ${destination}, ` : ''
           } event of eventType: ${eventType}`,
           event
         );
       }
 
-      namespace.emit(eventType, event);
+      (namespace.emit as any)(eventType, event);
     },
   }),
   broadcast: (room: string) => ({
     emit: <T extends Server.EventType>(eventType: T, event: Server.Event<T>) => {
       if (process.env.NODE_ENV === 'development') {
-        console.log(`broadcasting to room: ${room}, event of eventType: ${eventType}`, event);
+        console.log(`🗣️ Broadcasting to room: ${room}, event of eventType: ${eventType}`, event);
       }
 
-      (socket || hex).to(room).emit(eventType, event);
+      ((socket || hex).to(room).emit as any)(eventType, event);
     },
   }),
 });
 
-function setupListeners(hex: Namespace, socket: Socket) {
+function setupListeners(hex: ServerNamespace, socket: ServerSocket) {
   const { on, to, broadcast } = bindSocket(hex)(socket);
 
-  on('dev', () => {
-    console.log('dev');
+  if (process.env.NODE_ENV === 'development') {
+    socket.onAny((eventType, ...args) => {
+      console.log(`📩 Received event of eventType: ${eventType}`, ...args);
+    });
+  }
 
-    const [games, setGames] = useAtom(gamesAtom);
+  on('create_game', ({ game_id: id }) => {
+    const game = useStore.getState().setGame(
+      id,
+      createGame({
+        id,
+        num_players: 2,
+        ruleset: 'hex',
+        board_params: {
+          size: [7, 7],
+          shape: 'rhombus',
+          top: 'pointy',
+        },
+      })
+    );
 
-    console.log(`games`, games);
+    to(socket).emit('game', { game });
+  });
+
+  on('join_game', ({ game_id, user }) => {
+    let game = useStore.getState().getGame(game_id);
+
+    if (!game) {
+      to(socket).emit('game_not_found', { game_id });
+      return;
+    }
+
+    to(socket).emit('game', { game });
   });
 }
 
@@ -59,7 +88,7 @@ function createWebsocket({ port, server }: { server?: import('http').Server; por
   }
 
   const hex = (
-    !server
+    server
       ? new ioServer(server)
       : new ioServer(port, {
           cors: {
@@ -72,7 +101,7 @@ function createWebsocket({ port, server }: { server?: import('http').Server; por
   const address = server?.address();
   const _port = typeof address !== 'string' && address?.port ? address.port : port;
   if (_port) {
-    console.log(`Websocket server is listening on port: ${_port} 🚀`);
+    console.log(`🚀 Websocket server is listening on port: ${_port}`);
   }
 
   hex.on('connection', socket => setupListeners(hex, socket));

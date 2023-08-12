@@ -1,74 +1,68 @@
-import { atom } from 'jotai';
-import { Board, BoardShape, BoardSize, Player } from 'types';
-import { createMachine, interpret } from 'xstate';
+import type { BoardShape, BoardSize, Player, Game, Ruleset } from 'types';
 import { createBoard } from './logic';
+import { create } from 'zustand';
+import { immer } from 'zustand/middleware/immer';
 
-const makeStates = (players: Player[]) => {
-  type State = {
-    on: {
-      Move: {
-        target: Player;
-        cond: { type: string };
-      };
+const useStore = create<
+  {
+    games: {
+      [key: string]: Game;
     };
-  };
+    setGame: (game_id: string, game: Game) => Game;
+    getGame: (game_id: string) => Game | undefined;
+    updateGame: (game_id: string, f: (game: Game) => void) => Game | void;
+  },
+  [['zustand/immer', never]]
+>(
+  immer((set, get) => ({
+    games: {},
+    setGame: (game_id, game) => {
+      set(({ games }) => {
+        games[game_id] = game;
+      });
 
-  let states: { [key: Player]: State } = {};
+      return get().games[game_id]!;
+    },
+    updateGame: (game_id, f) => {
+      if (!(game_id in get().games)) {
+        console.error(`⛔ Game with id: ${game_id} not found!`);
+        return;
+      }
 
-  for (let player of players) {
-    let next_player = players[(players.indexOf(player) + 1) % players.length];
+      set(({ games }) => {
+        f(games[game_id]!);
+      });
 
-    states[player] = {
-      on: {
-        Move: {
-          target: next_player,
-          cond: { type: 'noWinner' },
-        },
-      },
-    };
-  }
+      return get().games[game_id]!;
+    },
+    getGame: game_id => get().games[game_id],
+  }))
+);
 
-  return states;
-};
+const playerNumber = (player: Player) => parseInt(player.split('_')[1]);
 
 const createGame = ({
   id,
   num_players,
   board_params,
+  ruleset,
 }: {
   id: string;
   num_players: number;
   board_params: { size: BoardSize; shape: BoardShape; top: 'flat' | 'pointy' };
-}) => {
+  ruleset: Ruleset;
+}): Game => {
   const players = Array.from({ length: num_players }, (_, i) => `player_${i + 1}`) as Player[];
   const starting_player = players[Math.floor(Math.random() * num_players)];
 
-  const machine = createMachine<{ board: Board; winner: null | 'draw' | Player }>(
-    {
-      id,
-      context: {
-        board: createBoard(board_params),
-        winner: null,
-      },
-      initial: starting_player,
-      states: makeStates(players),
-    },
-    {
-      guards: {
-        noWinner: ({ winner }) => winner === null,
-      },
-    }
-  );
-
-  const service = interpret(machine)
-    .onTransition(state => {
-      console.log(`state`, state);
-    })
-    .start();
-
-  return service;
+  return {
+    id,
+    board: createBoard(board_params),
+    turn: starting_player,
+    num_players,
+    winner: null,
+    ruleset,
+  };
 };
 
-const gamesAtom = atom<{ [id: string]: ReturnType<typeof createGame> }>({});
-
-export { gamesAtom, createGame };
+export { useStore, createGame };

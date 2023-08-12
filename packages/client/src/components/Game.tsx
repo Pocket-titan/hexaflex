@@ -1,6 +1,13 @@
+import useGame from '../state/useGame';
 import Board from './Board';
 
 const Game = ({ id }: { id: string }) => {
+  const { game } = useGame();
+
+  if (!game) {
+    return null;
+  }
+
   return (
     <div
       style={{
@@ -12,7 +19,7 @@ const Game = ({ id }: { id: string }) => {
         width: '100vw',
       }}
     >
-      <Board width={1000} height={1000} />
+      <Board board={game.board} width={1000} height={1000} />
     </div>
   );
 };
