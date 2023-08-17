@@ -1,8 +1,18 @@
+import { useEffect, useRef, useState } from 'react';
 import useGame from '../state/useGame';
 import Board from './Board';
 
 const Game = ({ id }: { id: string }) => {
+  const [{ width, height }, setDimensions] = useState({ width: 0, height: 0 });
+  const ref = useRef<HTMLDivElement>(null);
   const { game } = useGame();
+
+  useEffect(() => {
+    if (ref.current) {
+      const { width, height } = ref.current.getBoundingClientRect();
+      setDimensions({ width, height });
+    }
+  }, []);
 
   if (!game) {
     return null;
@@ -10,6 +20,7 @@ const Game = ({ id }: { id: string }) => {
 
   return (
     <div
+      ref={ref}
       style={{
         display: 'flex',
         backgroundColor: '#3d4245',
@@ -19,7 +30,7 @@ const Game = ({ id }: { id: string }) => {
         width: '100vw',
       }}
     >
-      <Board board={game.board} width={1000} height={1000} />
+      <Board board={game.board} width={width} height={height} />
     </div>
   );
 };

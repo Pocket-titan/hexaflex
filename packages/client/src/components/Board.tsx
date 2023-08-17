@@ -1,6 +1,6 @@
 import { createContext } from 'react';
 import type { BoardShape, BoardSize, Board as _Board, Hex as _Hex } from 'types';
-import { Dimensions, Layout, Point, gridDimensions } from '../ts/utils';
+import { Dimensions, Layout, Point, gridDimensions, hexDimensions, pixelToHex } from '../ts/utils';
 import Grid from './Grid';
 
 const createHex = (qr: [q: number, r: number]): _Hex => ({
@@ -75,7 +75,7 @@ const createBoard = ({
 
 const testBoard = createBoard({ size: [6, 6], shape: 'rhombus', top: 'pointy' });
 
-const DEFAULT_SIZE = 5;
+const DEFAULT_SIZE = 35;
 const DEFAULT_LAYOUT: Layout = {
   top: 'pointy',
   size: [DEFAULT_SIZE, DEFAULT_SIZE],
@@ -94,6 +94,7 @@ const Board = ({
   width,
   height,
   viewBox = '-50 -50 100 100',
+  // viewBox = `${-width / 2} ${-height / 2} ${width} ${height}`
 }: {
   board?: _Board;
   size?: number;
@@ -105,19 +106,26 @@ const Board = ({
   const layout = { top, size: [size, size] as Point, origin: [0, 0] as Point };
   const dimensions = gridDimensions(board, layout);
 
+  console.log(hexDimensions({top, size: [5, 5]})[0]);
+
+  console.log(width)
+
+  // console.log(board.tiles.flat().map(hex => hex.qrs));
+
   return (
     <svg
       className="board"
-      height={height}
       width={width}
-      viewBox={viewBox}
+      height={height}
+      // viewBox={viewBox}
       version="1.1"
       xmlns="http://www.w3.org/2000/svg"
-      style={{ backgroundColor: '#545b5e' }}
+      preserveAspectRatio='xMinYMin slice'
+      style={{ backgroundColor: '#c6c6c6' }}
     >
       <g>
-        <line x1={0} y1={-50} x2={0} y2={100} stroke="white" strokeWidth={0.5} />
-        <line x1={-50} y1={0} x2={100} y2={0} stroke="white" strokeWidth={0.5} />
+        <line x1={0} y1={-100} x2={0} y2={100} stroke="white" strokeWidth={0.5} />
+        <line x1={-100} y1={0} x2={100} y2={0} stroke="white" strokeWidth={0.5} />
       </g>
       <LayoutContext.Provider value={{ layout, dimensions, shape }}>
         <Grid tiles={tiles} />

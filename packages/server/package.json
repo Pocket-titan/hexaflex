@@ -9,6 +9,7 @@
     "serve": "npx nodemon --exec ts-node server.ts"
   },
   "devDependencies": {
+    "nodemon": "^3.0.1",
     "ts-node": "^10.9.1",
     "typescript": "^5.1.6"
   },

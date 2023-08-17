@@ -56,6 +56,15 @@ function hexToPixel(hex: Pick<Hex, 'qrs'>, layout: Layout): Point {
   return [x + origin[0], y + origin[1]];
 }
 
+function pixelToHex(point: Point, layout: Layout): Pick<Hex, 'qrs'> {
+  const { top, size, origin } = layout;
+  const M = top === 'pointy' ? ORIENTATION_POINTY : ORIENTATION_FLAT;
+  const pt = [(point[0] - origin[0]) / size[0], (point[1] - origin[1]) / size[1]];
+  const q = M.b0 * pt[0] + M.b1 * pt[1];
+  const r = M.b2 * pt[0] + M.b3 * pt[1];
+  return { qrs: [q, r, -q - r] };
+}
+
 function hexCornerOffset(layout: Layout, corner: number): Point {
   const { top, size } = layout;
   const M = top === 'pointy' ? ORIENTATION_POINTY : ORIENTATION_FLAT;
@@ -118,14 +127,16 @@ function gridDimensions(board: Board, layout: Layout): Dimensions {
 }
 
 export {
-  stringifyPoints,
-  multiply,
-  hexToPixel,
-  ORIENTATION_POINTY,
   ORIENTATION_FLAT,
-  hexCornerOffset,
-  polygonCorners,
+  ORIENTATION_POINTY,
   gridDimensions,
+  hexCornerOffset,
+  hexToPixel,
+  multiply,
+  pixelToHex,
+  polygonCorners,
+  stringifyPoints,
+  hexDimensions,
 };
 
-export type { Orientation, Layout, Dimensions, Point };
+export type { Dimensions, Layout, Orientation, Point };

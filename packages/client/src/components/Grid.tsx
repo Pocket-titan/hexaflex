@@ -88,6 +88,8 @@ const Grid = ({ tiles }: { tiles: import('types').Hex[][] }) => {
       ? [(gridWidth - hexWidth) / 2, 0]
       : [0, 0];
 
+  console.log('size', size);
+
   return (
     <g className="grid" transform={`translate(${translate[0]}, ${translate[1]})`}>
       {tiles.flat().map(tile => (
