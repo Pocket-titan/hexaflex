@@ -52,11 +52,13 @@ function setupListeners(hex: ServerNamespace, socket: ServerSocket) {
     });
   }
 
-  on('create_game', ({ game_id: id }) => {
+  console.log(`socket.id`, socket.id);
+
+  on('create_game', async ({ game_id }) => {
     const game = useStore.getState().setGame(
-      id,
+      game_id,
       createGame({
-        id,
+        id: game_id,
         num_players: 2,
         ruleset: 'hex',
         board_params: {
@@ -68,9 +70,26 @@ function setupListeners(hex: ServerNamespace, socket: ServerSocket) {
     );
 
     to(socket).emit('game', { game });
+
+    await socket.join(game_id);
+
+    to(game_id).emit('users', {
+      users: [
+        {
+          id: socket.id,
+          role: 'player_1',
+        },
+      ],
+    });
+
+    console.log(`socket.rooms`, socket.rooms);
+
+    hex.in('').fetchSockets;
+
+    // console.log(`hex.sockets`, hex.sockets);
   });
 
-  on('join_game', ({ game_id, user }) => {
+  on('join_game', async ({ game_id, user }) => {
     let game = useStore.getState().getGame(game_id);
 
     if (!game) {
@@ -79,6 +98,14 @@ function setupListeners(hex: ServerNamespace, socket: ServerSocket) {
     }
 
     to(socket).emit('game', { game });
+
+    await socket.join(game_id);
+
+    broadcast(game_id).emit('users', { users: [] });
+  });
+
+  on('leave_game', async ({ game_id, user }) => {
+    await socket.leave(game_id);
   });
 }
 

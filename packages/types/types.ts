@@ -94,6 +94,9 @@ namespace Server {
     game: {
       game: Game;
     };
+    users: {
+      users: Partial<User>[];
+    };
   };
 
   export type EventType = keyof Events;

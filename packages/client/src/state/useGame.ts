@@ -8,6 +8,7 @@ const useGame = create(
     role?: Role;
     setGame: (game: Game) => void;
     setRole: (role: Role) => void;
+    isMyTurn: () => boolean;
   }>((set, get) => ({
     game: undefined,
     role: undefined,
@@ -20,6 +21,11 @@ const useGame = create(
       set(draft => {
         draft.role = role;
       });
+    },
+    isMyTurn: () => {
+      const { game, role } = get();
+      if (!game || !role) return false;
+      return game.turn === role;
     },
   }))
 );

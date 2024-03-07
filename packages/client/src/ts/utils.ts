@@ -4,7 +4,13 @@ type Point = [number, number];
 
 const stringifyPoints = (points: Point[]) => points.map(([x, y]) => `${x},${y}`).join(' ');
 
-const multiply = (a: number, b: Point[]) => b.map(([x, y]) => [a * x, a * y]) as Point[];
+const multiply = (a: number, b: Point[]): Point[] => b.map(([x, y]) => [a * x, a * y]);
+
+const subtract = ([x1, y1]: Point, [x2, y2]: Point): Point => [x1 - x2, y1 - y2];
+
+const product = ([x1, y1]: Point, [x2, y2]: Point): Point => [x1 * x2, y1 * y2];
+
+const divide = ([x1, y1]: Point, [x2, y2]: Point): Point => [x1 / x2, y1 / y2];
 
 type Orientation = {
   f0: number;
@@ -99,7 +105,19 @@ type Dimensions = {
     bottom_left: Point;
     bottom_right: Point;
   };
+  xNum: number;
+  yNum: number;
 };
+
+const hexLength = ({ qrs }: Pick<Hex, 'qrs'>): number =>
+  Math.floor((Math.abs(qrs[0]) + Math.abs(qrs[1]) + Math.abs(qrs[2])) / 2);
+
+const hexSubtract = (hex1: Pick<Hex, 'qrs'>, hex2: Pick<Hex, 'qrs'>): Pick<Hex, 'qrs'> => ({
+  qrs: [hex1.qrs[0] - hex2.qrs[0], hex1.qrs[1] - hex2.qrs[1], hex1.qrs[2] - hex2.qrs[2]],
+});
+
+const hexDistance = (hex1: Pick<Hex, 'qrs'>, hex2: Pick<Hex, 'qrs'>): number =>
+  hexLength(hexSubtract(hex1, hex2));
 
 function gridDimensions(board: Board, layout: Layout): Dimensions {
   const pixels = board.tiles.flat().map(tile => hexToPixel(tile, layout));
@@ -112,6 +130,11 @@ function gridDimensions(board: Board, layout: Layout): Dimensions {
     Math.max(...ys) - Math.min(...ys),
   ];
 
+  const [xNum, yNum] =
+    layout.top === 'pointy'
+      ? [Math.round(gridWidth / hexWidth + 1), board.tiles.length]
+      : [Math.max(...board.tiles.map(row => row.length)), Math.round(gridHeight / hexHeight + 1)];
+
   return {
     hexWidth,
     hexHeight,
@@ -123,6 +146,8 @@ function gridDimensions(board: Board, layout: Layout): Dimensions {
       bottom_left: [Math.min(...xs) - hexWidth / 2, Math.max(...ys) + hexHeight / 2],
       bottom_right: [Math.max(...xs) + hexWidth / 2, Math.max(...ys) + hexHeight / 2],
     },
+    xNum,
+    yNum,
   };
 }
 
@@ -133,6 +158,10 @@ export {
   hexCornerOffset,
   hexToPixel,
   multiply,
+  subtract,
+  product,
+  divide,
+  hexDistance,
   pixelToHex,
   polygonCorners,
   stringifyPoints,
