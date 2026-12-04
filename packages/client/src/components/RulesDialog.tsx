@@ -36,12 +36,12 @@ export function RulesDialog({ ruleset, open, onClose }: { ruleset: Ruleset; open
   );
 }
 
-/** The round "?" button that opens the rules, fixed in the top-left corner. */
+/** The round "?" button that opens the rules, next to the theme toggle (top right). */
 export function RulesButton({ onClick }: { onClick: () => void }) {
   return (
     <button
       type="button"
-      className="corner-button corner-button--left"
+      className="corner-button corner-button--slot-2 corner-button--text"
       aria-label="How to play"
       title="How to play"
       onClick={onClick}

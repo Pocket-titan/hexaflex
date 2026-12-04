@@ -11,10 +11,12 @@ export function createGame({
   id,
   ruleset = DEFAULT_RULESET,
   size,
+  first = 'player_1',
 }: {
   id: string;
   ruleset?: Ruleset;
   size?: number;
+  first?: Player;
 }): GameState {
   const def = RULESETS[ruleset];
   if (!def) throw new Error(`Unknown ruleset: ${ruleset}`);
@@ -22,6 +24,7 @@ export function createGame({
   if (!Number.isInteger(n) || n < def.range[0] || n > def.range[1]) {
     throw new Error(`Invalid board size: ${n}`);
   }
+  if (first !== 'player_1' && first !== 'player_2') throw new Error(`Invalid first player: ${first}`);
   return {
     id,
     ruleset,
@@ -29,7 +32,8 @@ export function createGame({
     board: def.board(n),
     stones: {},
     moves: [],
-    turn: 'player_1',
+    first,
+    turn: first,
     outcome: null,
   };
 }
@@ -55,8 +59,9 @@ export function applyMove(state: GameState, player: Player, move: Move): MoveRes
   if (state.turn !== player) return { ok: false, error: 'It is not your turn' };
 
   if (move.kind === 'swap') {
+    // The swap (pie) rule: whoever moves second may take over the first stone instead of placing one.
     const first = state.moves[0];
-    if (state.moves.length !== 1 || player !== 'player_2' || first?.kind !== 'place') {
+    if (state.moves.length !== 1 || player === state.first || first?.kind !== 'place') {
       return { ok: false, error: 'Swapping is only allowed as the second move of the game' };
     }
     const cell = def.swap === 'mirror' ? { q: first.r, r: first.q } : { q: first.q, r: first.r };
@@ -64,9 +69,9 @@ export function applyMove(state: GameState, player: Player, move: Move): MoveRes
       ok: true,
       state: {
         ...state,
-        stones: { [coordKey(cell)]: 'player_2' },
+        stones: { [coordKey(cell)]: player },
         moves: [...state.moves, { kind: 'swap', by: player }],
-        turn: 'player_1',
+        turn: state.first,
       },
     };
   }
@@ -108,7 +113,11 @@ export function replay(initial: GameState, moves: PlayedMove[]): MoveResult {
 }
 
 export const canSwap = (state: GameState, player: Player | 'spectator'): boolean =>
-  !state.outcome && player === 'player_2' && state.turn === 'player_2' && state.moves.length === 1;
+  !state.outcome &&
+  player !== 'spectator' &&
+  player !== state.first &&
+  state.turn === player &&
+  state.moves.length === 1;
 
 // ---------- compact wire format ----------
 
@@ -119,7 +128,7 @@ export const canSwap = (state: GameState, player: Player | 'spectator'): boolean
 export type WireMove = string;
 
 /** A whole game on the wire: its setup plus the move log. Everything else is derived by replaying. */
-export type GameRecord = { id: string; ruleset: Ruleset; size: number; moves: WireMove[] };
+export type GameRecord = { id: string; ruleset: Ruleset; size: number; first?: Player; moves: WireMove[] };
 
 export function encodeMove(move: PlayedMove): WireMove {
   if (move.kind === 'place') return `${move.q},${move.r}`;
@@ -140,6 +149,7 @@ export const toRecord = (state: GameState): GameRecord => ({
   id: state.id,
   ruleset: state.ruleset,
   size: state.size,
+  first: state.first,
   moves: state.moves.map(encodeMove),
 });
 
@@ -155,7 +165,12 @@ export function applyWireMove(state: GameState, wire: WireMove): MoveResult {
 export function fromRecord(record: GameRecord): MoveResult {
   let state: GameState;
   try {
-    state = createGame({ id: record.id, ruleset: record.ruleset, size: record.size });
+    state = createGame({
+      id: record.id,
+      ruleset: record.ruleset,
+      size: record.size,
+      first: record.first ?? 'player_1',
+    });
   } catch (e) {
     return { ok: false, error: (e as Error).message };
   }
@@ -175,7 +190,7 @@ export function fromRecord(record: GameRecord): MoveResult {
 export function isValidSuccessor(prev: GameState | undefined, next: GameState): boolean {
   if (!prev || prev.id !== next.id) return true;
   if (next.moves.length === 0 && (prev.outcome || prev.moves.length === 0)) return true;
-  if (next.ruleset !== prev.ruleset || next.size !== prev.size) return false;
+  if (next.ruleset !== prev.ruleset || next.size !== prev.size || next.first !== prev.first) return false;
   if (next.moves.length < prev.moves.length) return false;
   return prev.moves.every((m, i) => encodeMove(m) === encodeMove(next.moves[i]!));
 }

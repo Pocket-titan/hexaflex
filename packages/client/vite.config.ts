@@ -1,8 +1,25 @@
+import { copyFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import react from '@vitejs/plugin-react';
-import { defineConfig, loadEnv } from 'vite';
+import { defineConfig, loadEnv, type Plugin } from 'vite';
 import { obfuscate } from './src/net/obfuscate.ts';
 
 const envDir = '../..';
+
+/**
+ * GitHub Pages has no SPA fallback, so deep links like /brave-otter would 404. The usual workaround: ship
+ * a copy of index.html as 404.html (Pages serves it for unknown paths and the app routes client-side),
+ * plus .nojekyll so Pages serves the files as-is.
+ */
+const githubPages = (): Plugin => ({
+  name: 'hexaflex:github-pages',
+  apply: 'build',
+  closeBundle() {
+    const dist = join(import.meta.dirname, 'dist');
+    copyFileSync(join(dist, 'index.html'), join(dist, '404.html'));
+    writeFileSync(join(dist, '.nojekyll'), '');
+  },
+});
 
 export default defineConfig(({ mode }) => {
   // Read all of the repo-root .env (not just VITE_* vars) so build-time-only settings stay out of
@@ -25,8 +42,12 @@ export default defineConfig(({ mode }) => {
       ]
     : undefined;
 
+  // BASE_PATH: where the site is served from, e.g. /hexaflex/ for a GitHub Pages project site.
+  const base = env.BASE_PATH ?? '/';
+
   return {
-    plugins: [react()],
+    base,
+    plugins: [react(), ...(env.GITHUB_PAGES ? [githubPages()] : [])],
     envDir,
     define: {
       // Obfuscated, never plain text; see src/net/obfuscate.ts for what this does and doesn't protect.

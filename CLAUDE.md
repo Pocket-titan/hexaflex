@@ -43,6 +43,9 @@ timing (player_2's first move), resigning, and a **draw when the board fills up*
   just changes its colour.
 - Hexagon sides are numbered 0–5 around the board (`hexagonSides`): side i is opposite i+3, and
   corner cells lie on two sides. Triangle sides come from `triangleSides`.
+- `GameState.first` says who moved first. **Players keep their colour (and Hex sides) across rematches;
+  only `first` alternates.** The swap rule belongs to whoever moves second (`player !== first`), and
+  after a swap it's `first`'s turn again. `GameRecord.first` carries this over the wire (absent means player_1).
 - `GameState.outcome = { winner: Player | 'draw', reason, highlight }`. `reason` says why (e.g.
   `'ring'`, `'three'`), and `highlight` holds the cells the UI emphasises (the winning or losing chain or line).
 - **To add a ruleset:** write `rules/<name>.ts`, register it in `rules/index.ts`, add its UI entry
@@ -67,9 +70,13 @@ timing (player_2's first move), resigning, and a **draw when the board fills up*
   index, so a client that sees a gap re-joins to resync. Presence and names go out as `seats`, and
   `hover` is relayed, never stored. A 60-move 11×11 game costs a guest about 2 KB (it used to be
   about 130 KB with full-state broadcasts); `engine/test/rooms.test.ts` guards this.
-- `rooms.ts`: the `Games` referee, an in-memory room registry. Seats are keyed by a secret
-  per-browser `player_id` (so reloads reclaim the seat); the first joiner is player_1, the second
-  player_2, the rest spectators. A rematch keeps the ruleset and size and swaps colours.
+- `rooms.ts`: the `Games` referee, an in-memory room registry. Members are keyed by
+  `playerKey(player_id)`, a public one-way hash (cyrb53) of each browser's secret id. Seats carry that
+  `key` and never the secret, so any browser can rebuild a referee from public info and still
+  recognise returning players (P2P host handover). The first joiner is player_1, the second player_2,
+  the rest spectators. A rematch keeps ruleset, size and colours, and flips `first`. **Chat:** `chat`
+  messages (anyone, max 280 chars, whitespace collapsed, 5 per 10s per connection) are relayed to
+  everyone, and the last 50 are kept (sent in `state`, included in snapshots).
   `snapshot()` / `restore()` persist rooms as GameRecords; restore refuses invalid or old-format
   snapshots. `onChange` fires for persistence. `Games` only needs a `Conn` (`send` + `data`).
 - Game ids are `adjective-animal` (`randomGameId`, 64×64 words ≈ 4k combinations). With no server
@@ -79,13 +86,23 @@ timing (player_2's first move), resigning, and a **draw when the board fills up*
 
 - **`p2p` (default).** Peers find each other with [Trystero](https://github.com/dmotz/trystero)
   (WebRTC, signalling over public Nostr relays; room = game id, password = game id). The browser
-  that **created** the game is the **host**: it runs `Games` locally, loops its own messages back,
-  and saves a snapshot to localStorage (`hexaflex:host:<id>`), so a reload resumes the game. Guests
-  talk only to the host. A Web Lock (`hexaflex-host:<id>`) keeps a second tab from becoming a second
-  host; it waits ~1.5s because React StrictMode mounts twice. With no host after 10s, a guest shows
-  "Nobody is hosting" but keeps listening. Limits: the host's tab must stay open, and if the host never
-  returns the game is stuck. Networks that block direct WebRTC (VPNs like Cloudflare WARP, some
-  corporate or mobile networks) need the TURN relay.
+  that **created** the game starts as **host**: it runs `Games` locally and loops its own messages
+  back. Guests talk only to the host. `p2p.ts` is a small role state machine (`pending` / `host` /
+  `guest`):
+  - **Handover:** guests mirror the public game (record, seats with keys, chat) and save it to
+    localStorage (`hexaflex:host:<id>`, snapshot `v: 2`). When the host leaves, the remaining peer
+    with the lowest peer id (`room.getSelf()`) rebuilds a referee from its mirror, and the others
+    follow its `hello`. With two people, the one left simply takes over.
+  - **Returning with a saved game** (host or guest): listen `CLAIM_WAIT_MS` (2.5s) for an existing
+    host, and only then host yourself. So an old host rejoins as a guest, and anyone who saw the game
+    can resume it.
+  - **Two hosts meeting** (split brain): `hello` carries `{moves}`. More moves wins, then the lower
+    peer id. The loser steps down, and guests switch to a better host.
+  - A Web Lock (`hexaflex-host:<id>`) keeps a second tab of the same browser from hosting. With no
+    host and no mirror, a guest shows "Nobody is hosting" after 10s but keeps listening.
+  - `sessions.ts` keeps a left game's transport alive for 15 min (see below).
+  - Networks that block direct WebRTC (VPNs like Cloudflare WARP, some corporate or mobile networks)
+    need the TURN relay.
 - **`server`.** The client opens a WebSocket to `/ws`, and the Bun server runs `Games`.
 
 Both transports implement `client/src/net/transport.ts` and carry the same protocol. **The client
@@ -108,11 +125,16 @@ Hovers are the chattiest message, so they're throttled to 120ms; don't lower tha
   which makes Cross's "three sides of the same shade" visible; Y/Yavalath: neutral), marked cells
   (Havannah corners), rules text, credits, and outcome messages (`describeOutcome`).
 - `components/Board.tsx`: shape-agnostic SVG renderer. The viewBox fits the board; edges come from
-  `boardEdges` (`lib/hexmath.ts`) and are styled by the ruleset. Coordinate labels appear only for Hex.
+  `boardEdges` (`lib/hexmath.ts`) and are styled by the ruleset. Coordinate labels appear only for
+  Hex, and only above 600px. **On portrait phones, wide boards (aspect > 1.3, i.e. Hex) are rotated
+  90°** (`rotate(90)` on an inner `<g>`, viewBox axes swapped, and the tile "depth" offset turned to
+  keep pointing down), which makes tiles about 60% bigger. Rules text therefore never says "top/bottom".
   Cells carry `data-cell="q,r"`, which browser tests use to click specific cells.
 - `components/RulesDialog.tsx`: a native `<dialog>` with a ruleset's rules (Escape, ×, or a
   backdrop click closes it). The round "?" button sits top-left on the game page, and the home page
   has "How to play <game>".
+- `components/Chat.tsx`: floating chat button (bottom-right, unread badge) and panel. On phones the
+  game footer gets symmetric side padding to stay clear of it.
 - `components/SetupPicker.tsx`: game and size picker (home, "not found", "no host" pages).
 - `lib/identity.ts`: player id, name, preferred ruleset, and preferred size per ruleset (localStorage, guarded).
 - `pages/GamePage.tsx`: click your own name chip to rename yourself (Enter or blur saves, Escape cancels).
@@ -137,6 +159,15 @@ bun run build         # static P2P site -> packages/client/dist (deploy anywhere
 bun run build:server  # client build for server mode
 bun run start         # Bun server: serves dist + /ws on $PORT (default 3004)
 ```
+
+**Live site:** https://pocket-titan.github.io/hexaflex/ (GitHub Pages, `gh-pages` branch). Deploy with
+`bun run deploy` (`scripts/deploy-pages.sh`). It builds locally with `BASE_PATH=/hexaflex/`, using the
+TURN creds from `.env`, adds `404.html` (a copy of `index.html`, as the SPA fallback) and `.nojekyll`,
+then force-pushes one fresh commit to `gh-pages`.
+
+**P2P sessions** (`client/src/net/sessions.ts`): leaving a game page keeps its transport alive for
+15 min with the UI detached, so Home → Back reattaches instantly. Trystero can't reliably rejoin the
+same room within one page; after the linger period, returning reloads the page.
 
 Settings live in the root `.env` (Vite reads it via `envDir`; Bun loads it automatically); see
 `.env.example`. **Deploying P2P:** any static host with an SPA fallback, e.g. Cloudflare Pages

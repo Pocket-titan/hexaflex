@@ -9,7 +9,13 @@ import type { Coord, Move, Player, Role, Ruleset } from './types.ts';
  * presence/name changes are `seats` messages.
  */
 
-export type Seat = { role: Role; name: string; online: boolean };
+/**
+ * `key` is a public one-way hash of the member's secret player_id (see `playerKey`). It lets whoever
+ * referees next (P2P host handover) recognise returning players without ever seeing their secrets.
+ */
+export type Seat = { role: Role; name: string; online: boolean; key: string };
+
+export type ChatMessage = { role: Role; name: string; text: string; at: number };
 
 export type ClientMessage =
   | {
@@ -25,14 +31,16 @@ export type ClientMessage =
   | { type: 'rematch'; game_id: string }
   | { type: 'rename'; game_id: string; name: string }
   /** The cell this player's pointer is over (null when it leaves the board). Relayed, never stored. */
-  | { type: 'hover'; game_id: string; cell: Coord | null };
+  | { type: 'hover'; game_id: string; cell: Coord | null }
+  | { type: 'chat'; game_id: string; text: string };
 
 export type ServerMessage =
   /** Full sync: on join, on rematch. Clients rebuild (and thereby validate) the game with `fromRecord`. */
-  | { type: 'state'; game: GameRecord; seats: Seat[]; you: Role }
+  | { type: 'state'; game: GameRecord; seats: Seat[]; you: Role; chat: ChatMessage[] }
   /** One move; `n` is its index in the move log, so a client can detect a gap and resync. */
   | { type: 'move'; n: number; move: WireMove }
   | { type: 'seats'; seats: Seat[] }
+  | { type: 'chat'; message: ChatMessage }
   | { type: 'hover'; role: Player; cell: Coord | null }
   | { type: 'not_found'; game_id: string }
   | { type: 'error'; message: string };
@@ -40,6 +48,26 @@ export type ServerMessage =
 export const GAME_ID_PATTERN = /^[a-z0-9-]{3,40}$/;
 
 export const MAX_NAME_LENGTH = 24;
+export const MAX_CHAT_LENGTH = 280;
+/** Chat messages a room keeps (and sends to people who join). */
+export const CHAT_HISTORY = 50;
+
+/**
+ * Public one-way key for a secret player_id (cyrb53, 53 bits, base36). Not cryptographic, but finding
+ * another id with the same key takes ~2^53 tries, which is plenty for seats in a casual game.
+ */
+export function playerKey(player_id: string): string {
+  let h1 = 0xdeadbeef;
+  let h2 = 0x41c6ce57;
+  for (let i = 0; i < player_id.length; i++) {
+    const ch = player_id.charCodeAt(i);
+    h1 = Math.imul(h1 ^ ch, 2654435761);
+    h2 = Math.imul(h2 ^ ch, 1597334677);
+  }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+  return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(36);
+}
 
 const ADJECTIVES = [
   'agile',

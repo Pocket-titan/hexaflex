@@ -1,6 +1,7 @@
 import { joinRoom } from 'trystero';
 import { deobfuscate } from './obfuscate.ts';
 import { createP2PTransport, type JoinRoomFn } from './p2p.ts';
+import { withLingeringSessions } from './sessions.ts';
 import type { TransportFactory } from './transport.ts';
 import { createWebSocketTransport } from './websocket.ts';
 
@@ -21,6 +22,8 @@ const turnConfig = __TURN_CONFIG__ ? deobfuscate<TurnServer[]>(__TURN_CONFIG__) 
 export const createTransport: TransportFactory =
   TRANSPORT === 'server'
     ? createWebSocketTransport
-    : options => createP2PTransport({ ...options, joinRoom: joinRoom as unknown as JoinRoomFn, turnConfig });
+    : withLingeringSessions(options =>
+        createP2PTransport({ ...options, joinRoom: joinRoom as unknown as JoinRoomFn, turnConfig })
+      );
 
 export type { Status, Transport } from './transport.ts';

@@ -6,11 +6,17 @@ import { GamePage } from './pages/GamePage.tsx';
 import { Home } from './pages/Home.tsx';
 import './styles.css';
 
-const router = createBrowserRouter([
-  { path: '/', element: <Home /> },
-  { path: '/:id', element: <GamePage /> },
-  { path: '*', element: <Home /> },
-]);
+// When served from a subpath (BASE_PATH, e.g. GitHub Pages), routes live under it.
+const basename = import.meta.env.BASE_URL.replace(/\/$/, '') || '/';
+
+const router = createBrowserRouter(
+  [
+    { path: '/', element: <Home /> },
+    { path: '/:id', element: <GamePage /> },
+    { path: '*', element: <Home /> },
+  ],
+  { basename }
+);
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

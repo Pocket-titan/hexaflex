@@ -138,6 +138,21 @@ describe('Hex', () => {
   });
 });
 
+test("when player 2 moves first, player 1 may swap (Hex mirrors into player 1's colour)", () => {
+  let g = createGame({ id: 't', size: 5, first: 'player_2' });
+  expect(g.turn).toBe('player_2');
+  expect(applyMove(g, 'player_1', place(0, 0)).ok).toBe(false);
+  g = play(g, ['player_2', place(3, 1)]);
+  expect(canSwap(g, 'player_1')).toBe(true);
+  expect(canSwap(g, 'player_2')).toBe(false);
+  expect(applyMove(g, 'player_2', { kind: 'swap' }).ok).toBe(false);
+  g = play(g, ['player_1', { kind: 'swap' }]);
+  expect(g.stones).toEqual({ '1,3': 'player_1' });
+  expect(g.turn).toBe('player_2');
+  const round = fromRecord(JSON.parse(JSON.stringify(toRecord(g))));
+  expect(round.ok && round.state).toEqual(g);
+});
+
 test('other rulesets swap by recolouring the stone in place', () => {
   for (const ruleset of ['havannah', 'Y', 'yavalath', 'cross'] as const) {
     const g = play(createGame({ id: 't', ruleset }), ['player_1', place(0, 0)], ['player_2', { kind: 'swap' }]);

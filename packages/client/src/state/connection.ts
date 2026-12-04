@@ -1,5 +1,7 @@
 import {
   applyWireMove,
+  CHAT_HISTORY,
+  type ChatMessage,
   type ClientMessage,
   type Coord,
   fromRecord,
@@ -29,6 +31,8 @@ type ConnectionState = {
   error?: string;
   /** Where the other players' pointers are (relayed live, not part of the game state). */
   hovers: Partial<Record<Player, Coord>>;
+  /** Recent chat messages, oldest first. */
+  chat: ChatMessage[];
   join: (current: Current) => void;
   leave: () => void;
   move: (move: Move) => void;
@@ -36,6 +40,7 @@ type ConnectionState = {
   rename: (name: string) => void;
   /** Report our own pointer position; throttled, and only sent for players. */
   hover: (cell: Coord | null) => void;
+  sendChat: (text: string) => void;
 };
 
 let transport: Transport | undefined;
@@ -57,6 +62,7 @@ const initial: Partial<ConnectionState> = {
   notFound: false,
   error: undefined,
   hovers: {},
+  chat: [],
 };
 
 export const useConnection = create<ConnectionState>((set, get) => {
@@ -82,6 +88,7 @@ export const useConnection = create<ConnectionState>((set, get) => {
     you: 'spectator',
     notFound: false,
     hovers: {},
+    chat: [],
 
     join: current => {
       hoverSent = undefined;
@@ -106,7 +113,7 @@ export const useConnection = create<ConnectionState>((set, get) => {
                   showError('Received an invalid game state. It was ignored.');
                   break;
                 }
-                set({ game: result.state, seats: msg.seats, you: msg.you, notFound: false });
+                set({ game: result.state, seats: msg.seats, you: msg.you, notFound: false, chat: msg.chat ?? [] });
                 break;
               }
               case 'move': {
@@ -128,6 +135,9 @@ export const useConnection = create<ConnectionState>((set, get) => {
               }
               case 'seats':
                 set({ seats: msg.seats });
+                break;
+              case 'chat':
+                set(state => ({ chat: [...state.chat, msg.message].slice(-CHAT_HISTORY) }));
                 break;
               case 'hover':
                 set(state => ({ hovers: { ...state.hovers, [msg.role]: msg.cell ?? undefined } }));
@@ -165,6 +175,10 @@ export const useConnection = create<ConnectionState>((set, get) => {
     rename: name => {
       const game_id = gameId();
       if (game_id) send({ type: 'rename', game_id, name });
+    },
+    sendChat: text => {
+      const game_id = gameId();
+      if (game_id && text.trim()) send({ type: 'chat', game_id, text });
     },
     hover: cell => {
       if (get().you === 'spectator') return;

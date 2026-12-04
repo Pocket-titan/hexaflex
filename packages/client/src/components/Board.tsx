@@ -3,6 +3,7 @@ import { useMemo, useState } from 'react';
 import { boardBounds, boardEdges, hexPoints, hexToPixel } from '../lib/hexmath.ts';
 import { playerCls } from '../lib/players.ts';
 import { RULESET_UI } from '../lib/rulesets.tsx';
+import { useMediaQuery } from '../lib/useMediaQuery.ts';
 
 const TILE = 0.9; // tile radius relative to cell radius; the rest is the gap between tiles
 const DEPTH = 0.1; // height of the tile's "pressed button" bottom edge
@@ -35,6 +36,10 @@ export function Board({
 }) {
   const { board, size } = game;
   const ui = RULESET_UI[game.ruleset];
+  // On phones every pixel counts: drop the coordinate labels so the board (and its tiles) can grow.
+  const compact = useMediaQuery('(max-width: 600px)');
+  const portrait = useMediaQuery('(max-width: 600px) and (orientation: portrait)');
+  const showLabels = Boolean(ui.labels) && !compact;
   const [hover, setHoverState] = useState<string>();
   const setHover = (key: string | undefined, cell: Coord | null) => {
     if (key === hover) return;
@@ -46,7 +51,7 @@ export function Board({
     const cells = boardCells(board);
     const [width, height] = board.size;
     // Coordinate labels (a, b, c… across, 1, 2, 3… down) only make sense on the rhombus.
-    const labels = ui.labels
+    const labels = showLabels
       ? [
           ...Array.from({ length: width }, (_, q) => ({
             at: hexToPixel({ q, r: -1 }, board.top),
@@ -60,8 +65,17 @@ export function Board({
       : [];
     const edges = boardEdges(board, cells, 1.06).map(e => ({ ...e, style: ui.edge(e.cell, e.outside, size) }));
     const marked = new Set(cells.filter(c => ui.marked?.(c, size)).map(coordKey));
-    return { cells, edges, bounds: boardBounds(cells, board.top, ui.labels ? 2 : 1.4), labels, marked };
-  }, [board, size, ui]);
+    return { cells, edges, bounds: boardBounds(cells, board.top, showLabels ? 2 : 1.25), labels, marked };
+  }, [board, size, ui, showLabels]);
+
+  // Wide boards (Hex's parallelogram) waste a portrait phone's height: turn them a quarter so they fill
+  // it. Rotating (x, y) -> (-y, x) swaps the viewBox's axes; the game itself doesn't care about orientation.
+  const rotate = portrait && bounds.width / bounds.height > 1.3;
+  const view = rotate
+    ? { minX: -(bounds.minY + bounds.height), minY: bounds.minX, width: bounds.height, height: bounds.width }
+    : bounds;
+  // Keep the tiles' "pressed button" depth pointing down on screen: in the rotated frame, down is +x.
+  const down = (d: number) => (rotate ? `translate(${d} 0)` : `translate(0 ${d})`);
 
   const myTurn = !game.outcome && you !== 'spectator' && game.turn === you;
   const highlight = useMemo(() => new Set(game.outcome?.highlight.map(coordKey)), [game.outcome]);
@@ -75,57 +89,59 @@ export function Board({
   return (
     <svg
       className="board"
-      viewBox={`${bounds.minX} ${bounds.minY} ${bounds.width} ${bounds.height}`}
+      viewBox={`${view.minX} ${view.minY} ${view.width} ${view.height}`}
       role="img"
       aria-label={`${ui.name} board, ${ui.sizeCaption(size)}`}
       onPointerLeave={() => setHover(undefined, null)}
     >
-      <g className="edges">
-        {edges.map((e, i) => (
-          <line key={i} className={`edge edge--${e.style}`} x1={e.from[0]} y1={e.from[1]} x2={e.to[0]} y2={e.to[1]} />
-        ))}
+      <g transform={rotate ? 'rotate(90)' : undefined}>
+        <g className="edges">
+          {edges.map((e, i) => (
+            <line key={i} className={`edge edge--${e.style}`} x1={e.from[0]} y1={e.from[1]} x2={e.to[0]} y2={e.to[1]} />
+          ))}
+        </g>
+
+        <g className="labels">
+          {labels.map(l => (
+            <text key={l.text} x={l.at[0]} y={l.at[1]} dy="0.35em">
+              {l.text}
+            </text>
+          ))}
+        </g>
+
+        {cells.map(cell => {
+          const key = coordKey(cell);
+          const owner = game.stones[key];
+          const [x, y] = hexToPixel(cell, board.top);
+          const playable = myTurn && !owner;
+          const peeker = peekAt.get(key);
+          const state = owner
+            ? playerCls(owner)
+            : playable && hover === key
+              ? `ghost-${playerCls(you as Player)}`
+              : peeker
+                ? `peek-${playerCls(peeker)}`
+                : 'empty';
+          const dimmed = game.outcome && highlight.size > 0 && owner && !highlight.has(key);
+          const mark = !owner && marked.has(key);
+
+          return (
+            // biome-ignore lint/a11y/noStaticElementInteractions: board cells are pointer targets; a keyboard move input is a TODO
+            <g
+              key={key}
+              data-cell={key}
+              className={`cell cell--${state}${playable ? ' cell--playable' : ''}${dimmed ? ' cell--dimmed' : ''}${mark ? ' cell--marked' : ''}`}
+              transform={`translate(${x} ${y})`}
+              onPointerEnter={() => setHover(key, owner ? null : cell)}
+              onClick={playable ? () => onPlace(cell) : undefined}
+            >
+              <polygon className="cell__base" points={tile} transform={down(DEPTH)} />
+              <polygon className="cell__top" points={tile} transform={owner ? undefined : down(-DEPTH / 3)} />
+              {last === key && <circle className="cell__last" r={0.18} />}
+            </g>
+          );
+        })}
       </g>
-
-      <g className="labels">
-        {labels.map(l => (
-          <text key={l.text} x={l.at[0]} y={l.at[1]} dy="0.35em">
-            {l.text}
-          </text>
-        ))}
-      </g>
-
-      {cells.map(cell => {
-        const key = coordKey(cell);
-        const owner = game.stones[key];
-        const [x, y] = hexToPixel(cell, board.top);
-        const playable = myTurn && !owner;
-        const peeker = peekAt.get(key);
-        const state = owner
-          ? playerCls(owner)
-          : playable && hover === key
-            ? `ghost-${playerCls(you as Player)}`
-            : peeker
-              ? `peek-${playerCls(peeker)}`
-              : 'empty';
-        const dimmed = game.outcome && highlight.size > 0 && owner && !highlight.has(key);
-        const mark = !owner && marked.has(key);
-
-        return (
-          // biome-ignore lint/a11y/noStaticElementInteractions: board cells are pointer targets; a keyboard move input is a TODO
-          <g
-            key={key}
-            data-cell={key}
-            className={`cell cell--${state}${playable ? ' cell--playable' : ''}${dimmed ? ' cell--dimmed' : ''}${mark ? ' cell--marked' : ''}`}
-            transform={`translate(${x} ${y})`}
-            onPointerEnter={() => setHover(key, owner ? null : cell)}
-            onClick={playable ? () => onPlace(cell) : undefined}
-          >
-            <polygon className="cell__base" points={tile} transform={`translate(0 ${DEPTH})`} />
-            <polygon className="cell__top" points={tile} transform={owner ? undefined : `translate(0 ${-DEPTH / 3})`} />
-            {last === key && <circle className="cell__last" r={0.18} />}
-          </g>
-        );
-      })}
     </svg>
   );
 }

@@ -1,7 +1,17 @@
 import { isOnBoard } from './board.ts';
 import { applyMove, createGame, encodeMove, fromRecord, type GameRecord, toRecord } from './game.ts';
-import { type ClientMessage, GAME_ID_PATTERN, MAX_NAME_LENGTH, type Seat, type ServerMessage } from './protocol.ts';
-import { isRuleset } from './rules/index.ts';
+import {
+  CHAT_HISTORY,
+  type ChatMessage,
+  type ClientMessage,
+  GAME_ID_PATTERN,
+  MAX_CHAT_LENGTH,
+  MAX_NAME_LENGTH,
+  playerKey,
+  type Seat,
+  type ServerMessage,
+} from './protocol.ts';
+import { isRuleset, opponent } from './rules/index.ts';
 import type { GameState, Role } from './types.ts';
 
 /**
@@ -11,32 +21,45 @@ import type { GameState, Role } from './types.ts';
 
 /** Anything we can send a string to: a Bun ServerWebSocket, a WebRTC peer, a local loopback, a test fake. */
 export type Conn = { send(data: string): unknown; data: ConnData };
-export type ConnData = { player_id?: string; game_id?: string };
+export type ConnData = {
+  /** `playerKey(player_id)`: members are keyed by it, so the secret itself is never stored or shared. */
+  key?: string;
+  game_id?: string;
+  /** Timestamps of recent chat messages, for rate limiting. */
+  chatTimes?: number[];
+};
+
+type Member = { role: Role; name: string };
 
 type Room = {
   state: GameState;
-  /** player_id -> seat. Spectators are recorded too, so their names survive reconnects. */
-  members: Map<string, { role: Role; name: string }>;
+  /** player key -> seat. Spectators are recorded too, so their names survive reconnects. */
+  members: Map<string, Member>;
   conns: Set<Conn>;
+  chat: ChatMessage[];
   touched: number;
 };
 
-/** A room minus its live connections, for persisting a hosted game (e.g. to localStorage). */
+/** A room minus its live connections, for persisting a hosted game or handing it over to a new P2P host. */
 export type RoomSnapshot = {
   record: GameRecord;
-  members: [player_id: string, member: { role: Role; name: string }][];
+  members: [key: string, member: Member][];
+  chat?: ChatMessage[];
   touched: number;
 };
 
 const GAME_TTL_MS = 24 * 60 * 60 * 1000;
+const CHAT_RATE = { count: 5, perMs: 10_000 };
 
 const cleanName = (name: unknown): string => (typeof name === 'string' ? name.trim().slice(0, MAX_NAME_LENGTH) : '');
+const cleanChat = (text: unknown): string =>
+  typeof text === 'string' ? text.replace(/\s+/g, ' ').trim().slice(0, MAX_CHAT_LENGTH) : '';
 
 /** In-memory game registry. State is lost when the process ends unless you persist snapshots. */
 export class Games {
   private rooms = new Map<string, Room>();
 
-  /** `onChange` fires after every state or seat change, e.g. to persist a snapshot. */
+  /** `onChange` fires after every state, seat or chat change, e.g. to persist a snapshot. */
   constructor(private readonly options: { onChange?: (game_id: string) => void } = {}) {}
 
   snapshot(game_id: string): RoomSnapshot | undefined {
@@ -44,7 +67,8 @@ export class Games {
     if (!room) return undefined;
     return {
       record: toRecord(room.state),
-      members: [...room.members.entries()].map(([id, m]) => [id, { ...m }]),
+      members: [...room.members.entries()].map(([key, m]) => [key, { ...m }]),
+      chat: [...room.chat],
       touched: room.touched,
     };
   }
@@ -52,11 +76,12 @@ export class Games {
   /** Restores a snapshot; returns false (and does nothing) if it's invalid or from an older format. */
   restore(snapshot: RoomSnapshot): boolean {
     const result = snapshot?.record ? fromRecord(snapshot.record) : undefined;
-    if (!result?.ok) return false;
+    if (!result?.ok || !Array.isArray(snapshot.members)) return false;
     this.rooms.set(result.state.id, {
       state: result.state,
-      members: new Map(snapshot.members.map(([id, m]) => [id, { ...m }])),
+      members: new Map(snapshot.members.map(([key, m]) => [key, { role: m.role, name: m.name }])),
       conns: new Set(),
+      chat: Array.isArray(snapshot.chat) ? snapshot.chat.slice(-CHAT_HISTORY) : [],
       touched: snapshot.touched,
     });
     return true;
@@ -84,6 +109,8 @@ export class Games {
         return this.rename(conn, msg);
       case 'hover':
         return this.hover(conn, msg);
+      case 'chat':
+        return this.chat(conn, msg);
       default:
         return send(conn, { type: 'error', message: 'Unknown message type' });
     }
@@ -126,24 +153,25 @@ export class Games {
       } catch (e) {
         return send(conn, { type: 'error', message: (e as Error).message });
       }
-      room = { state, members: new Map(), conns: new Set(), touched: Date.now() };
+      room = { state, members: new Map(), conns: new Set(), chat: [], touched: Date.now() };
       this.rooms.set(game_id, room);
     }
 
     // A connection is in at most one game.
     if (conn.data.game_id && conn.data.game_id !== game_id) this.disconnect(conn);
 
-    let member = room.members.get(player_id);
+    const key = playerKey(player_id);
+    let member = room.members.get(key);
     if (!member) {
       const taken = new Set([...room.members.values()].map(m => m.role));
       const role: Role = !taken.has('player_1') ? 'player_1' : !taken.has('player_2') ? 'player_2' : 'spectator';
       member = { role, name: '' };
-      room.members.set(player_id, member);
+      room.members.set(key, member);
     }
     const name = cleanName(msg.name);
     if (name) member.name = name;
 
-    conn.data = { player_id, game_id };
+    conn.data = { key, game_id };
     room.conns.add(conn);
     room.touched = Date.now();
     this.sendState(room, conn);
@@ -184,12 +212,9 @@ export class Games {
     if (role === 'spectator') return send(conn, { type: 'error', message: 'Spectators cannot start a rematch' });
     if (!room.state.outcome) return send(conn, { type: 'error', message: 'The game is still going' });
 
-    room.state = createGame({ id: room.state.id, ruleset: room.state.ruleset, size: room.state.size });
-    // Swap colours so the other player gets to move first.
-    for (const member of room.members.values()) {
-      if (member.role === 'player_1') member.role = 'player_2';
-      else if (member.role === 'player_2') member.role = 'player_1';
-    }
+    // Everyone keeps their colour (and, in Hex, their sides); the other player moves first this time.
+    const { id, ruleset, size, first } = room.state;
+    room.state = createGame({ id, ruleset, size, first: opponent(first) });
     room.touched = Date.now();
     for (const c of room.conns) this.sendState(room, c);
   }
@@ -221,9 +246,27 @@ export class Games {
     for (const other of ctx.room.conns) if (other !== conn) other.send(out);
   }
 
+  /** Chat: anyone in the room (spectators too). Rate limited, kept in a short history for late joiners. */
+  private chat(conn: Conn, msg: Extract<ClientMessage, { type: 'chat' }>): void {
+    const ctx = this.context(conn, msg.game_id);
+    if (!ctx) return;
+    const text = cleanChat(msg.text);
+    if (!text) return;
+    const now = Date.now();
+    const recent = (conn.data.chatTimes ?? []).filter(t => now - t < CHAT_RATE.perMs);
+    if (recent.length >= CHAT_RATE.count) return send(conn, { type: 'error', message: 'Slow down a little' });
+    conn.data.chatTimes = [...recent, now];
+
+    const message: ChatMessage = { role: ctx.role, name: ctx.member.name, text, at: now };
+    ctx.room.chat = [...ctx.room.chat, message].slice(-CHAT_HISTORY);
+    this.changed(ctx.room);
+    const out = JSON.stringify({ type: 'chat', message } satisfies ServerMessage);
+    for (const c of ctx.room.conns) c.send(out);
+  }
+
   private context(conn: Conn, game_id: string) {
     const room = this.rooms.get(game_id);
-    const member = conn.data.player_id ? room?.members.get(conn.data.player_id) : undefined;
+    const member = conn.data.key ? room?.members.get(conn.data.key) : undefined;
     if (!room || !member || conn.data.game_id !== game_id) {
       send(conn, { type: 'error', message: 'Join the game first' });
       return null;
@@ -237,15 +280,20 @@ export class Games {
   }
 
   private seats(room: Room): Seat[] {
-    const online = new Set([...room.conns].map(c => c.data.player_id));
-    return [...room.members.entries()].map(([id, m]) => ({ role: m.role, name: m.name, online: online.has(id) }));
+    const online = new Set([...room.conns].map(c => c.data.key));
+    return [...room.members.entries()].map(([key, m]) => ({
+      role: m.role,
+      name: m.name,
+      online: online.has(key),
+      key,
+    }));
   }
 
   /** Full sync for one connection (its `you` differs per connection). */
   private sendState(room: Room, conn: Conn): void {
     this.changed(room);
-    const you = room.members.get(conn.data.player_id ?? '')?.role ?? 'spectator';
-    send(conn, { type: 'state', game: toRecord(room.state), seats: this.seats(room), you });
+    const you = room.members.get(conn.data.key ?? '')?.role ?? 'spectator';
+    send(conn, { type: 'state', game: toRecord(room.state), seats: this.seats(room), you, chat: room.chat });
   }
 
   /** Presence/name update for everyone (except `skip`, who just got a full state). */

@@ -53,6 +53,8 @@ export type GameState = {
   stones: Record<string, Player>;
   /** Full move log. Replaying it from an empty board reproduces the state. */
   moves: PlayedMove[];
+  /** Who moved first. Alternates between rematches; players keep their colours (and Hex sides). */
+  first: Player;
   turn: Player;
   outcome: Outcome | null;
 };

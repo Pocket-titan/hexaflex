@@ -2,6 +2,7 @@ import { canSwap, MAX_NAME_LENGTH, type Player, randomGameId, type Seat } from '
 import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router';
 import { Board } from '../components/Board.tsx';
+import { Chat } from '../components/Chat.tsx';
 import { Logo } from '../components/Logo.tsx';
 import { RulesButton, RulesDialog } from '../components/RulesDialog.tsx';
 import { type Setup, SetupPicker } from '../components/SetupPicker.tsx';
@@ -77,6 +78,26 @@ function PlayerChip({
   );
 }
 
+/** Home button, left of the "?" in the top-right group. A normal link, so Back returns to the game. */
+function HomeButton() {
+  return (
+    <Link to="/" className="corner-button corner-button--slot-3" aria-label="Home" title="Home">
+      <svg
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        aria-hidden="true"
+      >
+        <path d="M3 10.5 12 3l9 7.5" />
+        <path d="M5 9.5V20a1 1 0 0 0 1 1h4v-6h4v6h4a1 1 0 0 0 1-1V9.5" />
+      </svg>
+    </Link>
+  );
+}
+
 function ShareLink() {
   const [copied, setCopied] = useState(false);
   const url = location.href;
@@ -111,8 +132,23 @@ export function GamePage() {
   const { id = '' } = useParams();
   const location = useLocation();
   const create = (location.state as { create?: Setup } | null)?.create;
-  const { status, isHost, game, seats, you, hovers, notFound, error, join, leave, move, rematch, rename, hover } =
-    useConnection();
+  const {
+    status,
+    game,
+    seats,
+    you,
+    hovers,
+    chat,
+    notFound,
+    error,
+    join,
+    leave,
+    move,
+    rematch,
+    rename,
+    hover,
+    sendChat,
+  } = useConnection();
   const navigate = useNavigate();
   const [setup, setSetup] = useState<Setup>(() => {
     const ruleset = getPreferredRuleset();
@@ -205,6 +241,8 @@ export function GamePage() {
 
   return (
     <main className="game">
+      <HomeButton />
+      <Chat messages={chat} onSend={sendChat} />
       <RulesButton onClick={() => setShowRules(true)} />
       <RulesDialog ruleset={game.ruleset} open={showRules} onClose={() => setShowRules(false)} />
       <header className="game__header">
@@ -284,11 +322,6 @@ export function GamePage() {
           )}
         </div>
         {spectators > 0 && <p className="hint">{spectators === 1 ? '1 spectator' : `${spectators} spectators`}</p>}
-        {isHost && (
-          <p className="hint" title="Peer-to-peer: there is no game server">
-            Your browser is hosting this game. Keep this tab open so others can play.
-          </p>
-        )}
       </footer>
     </main>
   );

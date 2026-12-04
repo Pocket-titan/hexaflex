@@ -16,7 +16,7 @@ const { useConnection } = await import('../src/state/connection.ts');
 
 const receive = (m: ServerMessage) => handlers?.onMessage(m);
 const store = () => useConnection.getState();
-const seats = [{ role: 'player_1' as const, name: 'A', online: true }];
+const seats = [{ role: 'player_1' as const, name: 'A', online: true, key: 'k1' }];
 
 beforeEach(() => {
   sent.length = 0;
@@ -26,6 +26,7 @@ beforeEach(() => {
     game: { id: 'store-test', ruleset: 'havannah', size: 4, moves: ['0,0'] },
     seats,
     you: 'player_2',
+    chat: [{ role: 'player_1', name: 'A', text: 'hi', at: 1 }],
   });
 });
 
@@ -56,6 +57,7 @@ describe('connection store', () => {
       game: { id: 'store-test', ruleset: 'havannah', size: 4, moves: ['0,0', '0,0'] },
       seats,
       you: 'player_2',
+      chat: [],
     });
     expect(store().error).toContain('invalid game state');
 
@@ -65,16 +67,26 @@ describe('connection store', () => {
       game: { id: 'store-test', ruleset: 'havannah', size: 4, moves: ['1,1'] },
       seats,
       you: 'player_2',
+      chat: [],
     });
     expect(store().game?.stones).toEqual({ '0,0': 'player_1' });
   });
 
   test('seats and hovers update without touching the game', () => {
     const game = store().game;
-    receive({ type: 'seats', seats: [...seats, { role: 'player_2', name: 'B', online: false }] });
+    receive({ type: 'seats', seats: [...seats, { role: 'player_2', name: 'B', online: false, key: 'k2' }] });
     receive({ type: 'hover', role: 'player_1', cell: { q: 1, r: 1 } });
     expect(store().seats).toHaveLength(2);
     expect(store().hovers.player_1).toEqual({ q: 1, r: 1 });
     expect(store().game).toBe(game);
   });
+});
+
+test('chat: history arrives with the state, new messages append, sending goes to the transport', () => {
+  expect(store().chat.map(m => m.text)).toEqual(['hi']);
+  receive({ type: 'chat', message: { role: 'player_2', name: '', text: 'hey', at: 2 } });
+  expect(store().chat.map(m => m.text)).toEqual(['hi', 'hey']);
+  store().sendChat('gg');
+  store().sendChat('   ');
+  expect(sent.filter(m => m.type === 'chat')).toEqual([{ type: 'chat', game_id: 'store-test', text: 'gg' }]);
 });

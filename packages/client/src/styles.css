@@ -2,6 +2,183 @@
    two muted player colours (purple vs. cyan here; tix uses coral vs. sky blue), white cards, chunky
    white logo. Player colours are --p1 (player_1) and --p2 (player_2); change them here only. */
 
+/* ---------- theme tokens ----------
+   Every colour token is registered as a typed property, so the browser can interpolate it. When the
+   theme changes, the tokens themselves fade on :root, and everything built from them (gradients,
+   color-mix(), SVG fills, shadows) follows in lockstep. While switching, lib/theme.ts adds
+   .theme-switching to pause per-element colour transitions, so nothing lags behind the tokens.
+   New colour token? Register it here and add it to the transition list on :root. */
+@property --bg {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #f4f4f4;
+}
+@property --surface {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #fff;
+}
+@property --card {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #fff;
+}
+@property --text {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #333;
+}
+@property --muted {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #8a8a8a;
+}
+@property --control {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #e0e0e0;
+}
+@property --control-hover {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #e8e8e8;
+}
+@property --field {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #eee;
+}
+@property --quiet-hover {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #e9e9e9;
+}
+@property --tile {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #e6e6e6;
+}
+@property --tile-base {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #c9c9c9;
+}
+@property --edge-a {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #c3c3cc;
+}
+@property --edge-b {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #8f8f9e;
+}
+@property --edge-corner {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #d9d9e0;
+}
+@property --edge-neutral {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #b0b0bb;
+}
+@property --p1 {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #9a7bd6;
+}
+@property --p1-base {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #7559b2;
+}
+@property --p1-soft {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #d5c8ef;
+}
+@property --p2 {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #45b3bf;
+}
+@property --p2-base {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #2f8b95;
+}
+@property --p2-soft {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #b5e1e6;
+}
+@property --on-player {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #fff;
+}
+@property --danger {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #c95656;
+}
+@property --warn-bg {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #fff3cd;
+}
+@property --warn-text {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #5c4b00;
+}
+@property --logo {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #1f1f24;
+}
+@property --logo-small {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #b0b0b8;
+}
+@property --logo-shadow {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: rgba(0, 0, 0, 0.12);
+}
+@property --last-move {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: rgba(255, 255, 255, 0.85);
+}
+@property --shadow-color {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: rgba(0, 0, 0, 0.24);
+}
+@property --card-shadow-near {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: rgba(0, 0, 0, 0.12);
+}
+@property --card-shadow-far {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: rgba(0, 0, 0, 0.08);
+}
+@property --inset-color {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: rgba(0, 0, 0, 0.08);
+}
+@property --glow {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 0.14;
+}
+
 /* Light theme (default). Every colour in this file comes from these tokens. */
 :root {
   --bg: #f4f4f4;
@@ -35,19 +212,59 @@
   --warn-bg: #fff3cd;
   --warn-text: #5c4b00;
 
-  --logo: #fff;
-  --logo-small: #d4d4d4;
+  --logo: #1f1f24;
+  --logo-small: #b0b0b8;
   --logo-shadow: rgba(0, 0, 0, 0.12);
   --last-move: rgba(255, 255, 255, 0.85);
   --glow: 0.14; /* strength of the coloured glow behind the home card */
 
-  --shadow: 0 3px 0 rgba(0, 0, 0, 0.24);
-  --card-shadow: 0 6px 0 rgba(0, 0, 0, 0.12), 0 10px 30px rgba(0, 0, 0, 0.08);
-  --inset: inset 0 2px 0 rgba(0, 0, 0, 0.08);
+  --shadow-color: rgba(0, 0, 0, 0.24);
+  --card-shadow-near: rgba(0, 0, 0, 0.12);
+  --card-shadow-far: rgba(0, 0, 0, 0.08);
+  --inset-color: rgba(0, 0, 0, 0.08);
+  --shadow: 0 3px 0 var(--shadow-color);
+  --card-shadow: 0 6px 0 var(--card-shadow-near), 0 10px 30px var(--card-shadow-far);
+  --inset: inset 0 2px 0 var(--inset-color);
   --radius: 8px;
   --font: system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
 
   color-scheme: light;
+  --theme-fade: 250ms ease;
+  transition:
+    --bg var(--theme-fade),
+    --surface var(--theme-fade),
+    --card var(--theme-fade),
+    --text var(--theme-fade),
+    --muted var(--theme-fade),
+    --control var(--theme-fade),
+    --control-hover var(--theme-fade),
+    --field var(--theme-fade),
+    --quiet-hover var(--theme-fade),
+    --tile var(--theme-fade),
+    --tile-base var(--theme-fade),
+    --edge-a var(--theme-fade),
+    --edge-b var(--theme-fade),
+    --edge-corner var(--theme-fade),
+    --edge-neutral var(--theme-fade),
+    --p1 var(--theme-fade),
+    --p1-base var(--theme-fade),
+    --p1-soft var(--theme-fade),
+    --p2 var(--theme-fade),
+    --p2-base var(--theme-fade),
+    --p2-soft var(--theme-fade),
+    --on-player var(--theme-fade),
+    --danger var(--theme-fade),
+    --warn-bg var(--theme-fade),
+    --warn-text var(--theme-fade),
+    --logo var(--theme-fade),
+    --logo-small var(--theme-fade),
+    --logo-shadow var(--theme-fade),
+    --last-move var(--theme-fade),
+    --shadow-color var(--theme-fade),
+    --card-shadow-near var(--theme-fade),
+    --card-shadow-far var(--theme-fade),
+    --inset-color var(--theme-fade),
+    --glow var(--theme-fade);
 }
 
 /* Dark theme: follows the device unless the user picked light, or applies when they picked dark.
@@ -84,9 +301,10 @@
     --logo-shadow: rgba(0, 0, 0, 0.55);
     --last-move: rgba(255, 255, 255, 0.9);
     --glow: 0.1;
-    --shadow: 0 3px 0 rgba(0, 0, 0, 0.5);
-    --card-shadow: 0 6px 0 rgba(0, 0, 0, 0.35), 0 10px 30px rgba(0, 0, 0, 0.35);
-    --inset: inset 0 2px 0 rgba(0, 0, 0, 0.3);
+    --shadow-color: rgba(0, 0, 0, 0.5);
+    --card-shadow-near: rgba(0, 0, 0, 0.35);
+    --card-shadow-far: rgba(0, 0, 0, 0.35);
+    --inset-color: rgba(0, 0, 0, 0.3);
     color-scheme: dark;
   }
 }
@@ -121,9 +339,10 @@
   --logo-shadow: rgba(0, 0, 0, 0.55);
   --last-move: rgba(255, 255, 255, 0.9);
   --glow: 0.1;
-  --shadow: 0 3px 0 rgba(0, 0, 0, 0.5);
-  --card-shadow: 0 6px 0 rgba(0, 0, 0, 0.35), 0 10px 30px rgba(0, 0, 0, 0.35);
-  --inset: inset 0 2px 0 rgba(0, 0, 0, 0.3);
+  --shadow-color: rgba(0, 0, 0, 0.5);
+  --card-shadow-near: rgba(0, 0, 0, 0.35);
+  --card-shadow-far: rgba(0, 0, 0, 0.35);
+  --inset-color: rgba(0, 0, 0, 0.3);
   color-scheme: dark;
 }
 
@@ -170,6 +389,16 @@ body {
   font-size: 28px;
   color: var(--logo-small);
   text-shadow: 0 2px 0 var(--logo-shadow);
+}
+/* On phones, the game page's logo moves to the left, opposite the three corner buttons. */
+@media (max-width: 480px) {
+  .logo--small {
+    font-size: 22px;
+  }
+  .game__home {
+    align-self: flex-start;
+    margin-top: 4px;
+  }
 }
 .logo__x--p1 {
   color: var(--p1);
@@ -345,18 +574,125 @@ body {
   outline: 3px solid var(--p2-soft);
   outline-offset: 2px;
 }
-.corner-button--right {
+/* Corner buttons line up from the top-right corner: slot 1 is the theme toggle, then "?" and home. */
+.corner-button--slot-1 {
   right: 12px;
 }
-.corner-button--left {
-  left: 12px;
+.corner-button--slot-2 {
+  right: 56px;
+}
+.corner-button--slot-3 {
+  right: 100px;
+}
+.corner-button--text {
   font: inherit;
   font-size: 18px;
   font-weight: 700;
+  text-decoration: none;
 }
 .corner-button svg {
   width: 20px;
   height: 20px;
+}
+
+/* ---------- chat ---------- */
+
+.chat-toggle {
+  position: fixed;
+  right: 12px;
+  bottom: 12px;
+  z-index: 10;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  color: var(--on-player);
+  background: var(--p2);
+  border: none;
+  border-radius: 50%;
+  box-shadow: 0 3px 0 var(--p2-base);
+  cursor: pointer;
+}
+.chat-toggle:active {
+  transform: translateY(2px);
+  box-shadow: none;
+}
+.chat-toggle:focus-visible {
+  outline: 3px solid var(--p2-soft);
+  outline-offset: 2px;
+}
+.chat-toggle svg {
+  width: 22px;
+  height: 22px;
+}
+.chat-toggle__badge {
+  position: absolute;
+  top: -4px;
+  right: -4px;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 5px;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 20px;
+  color: var(--on-player);
+  background: var(--p1);
+  border-radius: 10px;
+  box-shadow: 0 0 0 2px var(--surface);
+}
+.chat {
+  position: fixed;
+  right: 12px;
+  bottom: 68px;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  width: min(340px, calc(100vw - 24px));
+  height: min(420px, 55vh);
+  background: var(--card);
+  border-radius: 12px;
+  box-shadow: var(--card-shadow);
+}
+.chat__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 12px 6px 16px;
+}
+.chat__header h2 {
+  margin: 0;
+  font-size: 16px;
+}
+.chat__list {
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  padding: 4px 16px;
+  overflow-y: auto;
+  list-style: none;
+}
+.chat__message {
+  padding: 3px 0;
+  font-size: 14px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.chat__spectator {
+  color: var(--muted);
+}
+.chat__form {
+  display: flex;
+  gap: 8px;
+  padding: 10px 12px 12px;
+}
+.chat__form .input {
+  flex: 1;
+  min-width: 0;
+}
+.button:disabled {
+  opacity: 0.5;
+  cursor: default;
 }
 
 /* ---------- setup picker ---------- */
@@ -482,6 +818,11 @@ body {
   display: flex;
   min-height: 0;
   padding: 8px 16px;
+}
+@media (max-width: 600px) {
+  .game__board {
+    padding: 4px 6px;
+  }
 }
 .game__footer {
   display: flex;
@@ -686,6 +1027,7 @@ body {
   overflow: visible;
   touch-action: manipulation;
   user-select: none;
+  -webkit-tap-highlight-color: transparent; /* no blue flash over a tapped tile on phones */
 }
 
 .edge {
@@ -761,6 +1103,38 @@ body {
 .cell__last {
   fill: var(--last-move);
   pointer-events: none;
+}
+
+/* ---------- phone overrides (kept last so they win over the base rules above) ---------- */
+
+@media (max-width: 600px) {
+  /* Keep footer content centred but clear of the floating chat button. */
+  .game__footer {
+    padding-right: 60px;
+    padding-left: 60px;
+  }
+  .chip {
+    gap: 4px;
+    padding: 8px;
+    font-size: 14px;
+  }
+  .chip__you {
+    padding: 1px 4px;
+    font-size: 10px;
+  }
+}
+
+/* While the theme switches (see lib/theme.ts), colours follow the fading tokens directly; only opacity and
+   filter (e.g. the dimmed name chips) animate per element, at the same pace. */
+:root.theme-switching *,
+:root.theme-switching *::before,
+:root.theme-switching *::after {
+  /* biome-ignore lint/complexity/noImportantStyles: must override every component's own transition during the switch */
+  transition-property: opacity, filter !important;
+  /* biome-ignore lint/complexity/noImportantStyles: same as above */
+  transition-duration: 250ms !important;
+  /* biome-ignore lint/complexity/noImportantStyles: same as above */
+  transition-timing-function: ease !important;
 }
 
 @media (prefers-reduced-motion: reduce) {

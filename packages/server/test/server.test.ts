@@ -102,10 +102,11 @@ describe('game server', () => {
     await b.until('move', m => m.move === 'r1');
     expect(b.game()?.outcome?.winner).toBe('player_2');
 
-    // Rematch swaps colours and resends the full state.
+    // Rematch keeps colours, lets the other player start, and resends the full state.
     b.send({ type: 'rematch', game_id });
     const fresh = await a.until('state', m => m.game.moves.length === 0);
-    expect(fresh.you).toBe('player_2');
+    expect(fresh.you).toBe('player_1');
+    expect(fresh.game.first).toBe('player_2');
 
     a.close();
     b.close();

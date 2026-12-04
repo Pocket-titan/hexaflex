@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { type Conn, fromRecord, Games, type ServerMessage } from '../src/index.ts';
+import { type Conn, fromRecord, Games, playerKey, type ServerMessage } from '../src/index.ts';
 
 function fakeConn() {
   const inbox: ServerMessage[] = [];
@@ -25,7 +25,13 @@ describe('Games message flow', () => {
     const games = new Games();
     const [a, b] = [fakeConn(), fakeConn()];
     join(games, a, 'flow-1', 'alice-0001', { create: { ruleset: 'havannah', size: 4 } });
-    expect(a.lastOf('state')?.game).toEqual({ id: 'flow-1', ruleset: 'havannah', size: 4, moves: [] });
+    expect(a.lastOf('state')?.game).toEqual({
+      id: 'flow-1',
+      ruleset: 'havannah',
+      size: 4,
+      first: 'player_1',
+      moves: [],
+    });
     expect(a.lastOf('state')?.you).toBe('player_1');
 
     join(games, b, 'flow-1', 'bob-000001');
@@ -51,15 +57,28 @@ describe('Games message flow', () => {
     expect(a.lastOf('error')?.message).toContain('Invalid board size');
   });
 
-  test('rematch keeps the ruleset and size, swaps colours, and resends full state', () => {
+  test('rematch keeps the ruleset, size and colours; the other player moves first', () => {
     const games = new Games();
     const [a, b] = [fakeConn(), fakeConn()];
     join(games, a, 'rm-1', 'alice-0001', { create: { ruleset: 'Y', size: 5 } });
     join(games, b, 'rm-1', 'bob-000001');
     msg(games, a, { type: 'move', game_id: 'rm-1', move: { kind: 'resign' } });
     msg(games, b, { type: 'rematch', game_id: 'rm-1' });
-    expect(a.lastOf('state')).toMatchObject({ game: { ruleset: 'Y', size: 5, moves: [] }, you: 'player_2' });
-    expect(b.lastOf('state')?.you).toBe('player_1');
+    expect(a.lastOf('state')).toMatchObject({
+      game: { ruleset: 'Y', size: 5, first: 'player_2', moves: [] },
+      you: 'player_1',
+    });
+    expect(b.lastOf('state')?.you).toBe('player_2');
+    // Player 2 opens the rematch; player 1 may swap.
+    msg(games, a, { type: 'move', game_id: 'rm-1', move: { kind: 'place', q: 0, r: 0 } });
+    expect(a.lastOf('error')?.message).toBe('It is not your turn');
+    msg(games, b, { type: 'move', game_id: 'rm-1', move: { kind: 'place', q: 0, r: 0 } });
+    msg(games, a, { type: 'move', game_id: 'rm-1', move: { kind: 'swap' } });
+    expect(a.inbox.at(-1)).toEqual({ type: 'move', n: 1, move: 's' });
+    // And the next rematch flips back.
+    msg(games, a, { type: 'move', game_id: 'rm-1', move: { kind: 'resign' } });
+    msg(games, a, { type: 'rematch', game_id: 'rm-1' });
+    expect(a.lastOf('state')?.game.first).toBe('player_1');
   });
 
   test('a 60-move game costs a guest only a few KB', () => {
@@ -130,5 +149,70 @@ describe('hover relay', () => {
     msg(games, a, { type: 'hover', game_id: 'hov-1', cell: { q: 9, r: 9 } }); // off board
     msg(games, a, { type: 'hover', game_id: 'hov-1', cell: 'x' }); // junk
     expect(counts()).toEqual(mid);
+  });
+});
+
+describe('chat', () => {
+  test('relays to everyone, keeps a history for late joiners, cleans and rate-limits', () => {
+    const games = new Games();
+    const [a, b] = [fakeConn(), fakeConn()];
+    join(games, a, 'chat-1', 'alice-0001', { create: { ruleset: 'hex', size: 5 } });
+    join(games, b, 'chat-1', 'bob-000001');
+    msg(games, a, { type: 'chat', game_id: 'chat-1', text: '  hello\n   there  ' });
+    expect(b.lastOf('chat')?.message).toMatchObject({ role: 'player_1', name: 'alice', text: 'hello there' });
+    expect(a.lastOf('chat')?.message.text).toBe('hello there'); // echoed to the sender too
+    msg(games, a, { type: 'chat', game_id: 'chat-1', text: '   ' }); // empty: dropped
+    msg(games, a, { type: 'chat', game_id: 'chat-1', text: 'x'.repeat(1000) });
+    expect(b.lastOf('chat')?.message.text).toHaveLength(280);
+
+    const c = fakeConn();
+    join(games, c, 'chat-1', 'carol-0001');
+    expect(c.lastOf('state')?.chat.map(m => m.text.slice(0, 5))).toEqual(['hello', 'xxxxx']);
+
+    for (let i = 0; i < 6; i++) msg(games, c, { type: 'chat', game_id: 'chat-1', text: `spam ${i}` }); // limit: 5 per 10s
+    expect(c.lastOf('error')?.message).toBe('Slow down a little');
+    expect(b.inbox.filter(m => m.type === 'chat' && m.message.text.startsWith('spam'))).toHaveLength(5);
+  });
+});
+
+describe('seat keys and handover', () => {
+  test('seats expose a public key, never the secret player id', () => {
+    const games = new Games();
+    const a = fakeConn();
+    join(games, a, 'key-1', 'alice-secret-0001', { create: { ruleset: 'hex', size: 5 } });
+    const seat = a.lastOf('state')!.seats[0]!;
+    expect(seat.key).toBe(playerKey('alice-secret-0001'));
+    expect(JSON.stringify(a.inbox)).not.toContain('alice-secret-0001');
+  });
+
+  test('a new referee built from public seat info recognises returning players', () => {
+    const games = new Games();
+    const [a, b] = [fakeConn(), fakeConn()];
+    join(games, a, 'ho-1', 'alice-0001', { create: { ruleset: 'cross', size: 5 } });
+    join(games, b, 'ho-1', 'bob-000001');
+    msg(games, a, { type: 'move', game_id: 'ho-1', move: { kind: 'place', q: 1, r: 1 } });
+    msg(games, b, { type: 'chat', game_id: 'ho-1', text: 'gl' });
+
+    // What a guest knows: the record (state + moves), the seats and the chat. No secrets.
+    const state = b.lastOf('state')!;
+    const record = { ...state.game, moves: ['1,1'] };
+    const seats = b.lastOf('seats')?.seats ?? state.seats;
+    const next = new Games();
+    expect(
+      next.restore({
+        record,
+        members: seats.map(s => [s.key, { role: s.role, name: s.name }]),
+        chat: [b.lastOf('chat')!.message],
+        touched: Date.now(),
+      })
+    ).toBe(true);
+
+    const a2 = fakeConn();
+    join(next, a2, 'ho-1', 'alice-0001');
+    expect(a2.lastOf('state')).toMatchObject({ you: 'player_1', game: { moves: ['1,1'] } });
+    expect(a2.lastOf('state')?.chat[0]?.text).toBe('gl');
+    const impostor = fakeConn();
+    join(next, impostor, 'ho-1', 'mallory-001');
+    expect(impostor.lastOf('state')?.you).toBe('spectator');
   });
 });

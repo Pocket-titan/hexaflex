@@ -5,6 +5,7 @@ import {
   fromRecord,
   type GameState,
   type RoomSnapshot,
+  type Ruleset,
   type ServerMessage,
 } from '@hexaflex/engine';
 import { createP2PTransport, type HostStore, type JoinRoomFn, type MiniRoom } from '../src/net/p2p.ts';
@@ -57,6 +58,7 @@ function fakeNetwork() {
         me.onLeave.push(h);
         return () => {};
       },
+      getSelf: async () => ({ peerId: me.id }),
       leave: async () => {
         peers.delete(me);
         for (const other of peers) {
@@ -87,7 +89,7 @@ function memoryStore(): HostStore & { data: Map<string, RoomSnapshot> } {
 /** One browser tab playing a game. */
 function player(
   net: ReturnType<typeof fakeNetwork>,
-  opts: { game_id: string; player_id: string; create?: { ruleset: 'hex'; size: number }; store?: HostStore }
+  opts: { game_id: string; player_id: string; create?: { ruleset: Ruleset; size: number }; store?: HostStore }
 ) {
   const inbox: ServerMessage[] = [];
   const statuses: Status[] = [];
@@ -97,6 +99,7 @@ function player(
     joinRoom: net.joinRoom,
     store: opts.store ?? memoryStore(),
     noHostTimeoutMs: 50,
+    claimWaitMs: 30,
     handlers: { onMessage: m => inbox.push(m), onStatus: s => statuses.push(s) },
   });
   const send = (m: ClientMessage) => t.send(m);
@@ -166,34 +169,107 @@ describe('p2p transport', () => {
     expect(guest.state()).toBeUndefined();
 
     const host = player(net, { game_id: 'g-2', player_id: 'alice-001', store });
-    await tick();
+    await tick(80); // listens briefly for an existing host first
     expect(host.t.isHost).toBe(true);
     expect(guest.statuses.at(-1)).toBe('open');
     expect(guest.state()?.you).toBe('player_2');
   });
 
-  test('the host can reload: the game resumes from storage and guests reconnect', async () => {
+  test('two players: if the host leaves, the guest takes over; the old host rejoins as a guest', async () => {
     const net = fakeNetwork();
     const store = memoryStore();
     const host = player(net, { game_id: 'g-3', player_id: 'alice-001', create: { ruleset: 'hex', size: 5 }, store });
     const guest = player(net, { game_id: 'g-3', player_id: 'bob-00001' });
     await tick();
     host.send({ type: 'move', game_id: 'g-3', move: { kind: 'place', q: 1, r: 1 } });
+    host.send({ type: 'chat', game_id: 'g-3', text: 'brb' });
     await tick();
 
-    host.t.close();
-    await tick();
-    expect(guest.statuses.at(-1)).toBe('connecting');
-
-    const reloaded = player(net, { game_id: 'g-3', player_id: 'alice-001', store });
-    await tick();
-    expect(reloaded.state()?.you).toBe('player_1');
-    expect(reloaded.game()?.moves).toHaveLength(1);
+    host.t.close(); // tab closed
+    await tick(40);
+    expect(guest.t.isHost).toBe(true);
     expect(guest.statuses.at(-1)).toBe('open');
+    expect(guest.state()?.you).toBe('player_2'); // same seat, now refereed locally
+
+    // The old host comes back with its saved game, hears the new host, and joins as a guest.
+    const back = player(net, { game_id: 'g-3', player_id: 'alice-001', store });
+    await tick(80);
+    expect(back.t.isHost).toBe(false);
+    expect(back.state()?.you).toBe('player_1');
+    expect(back.game()?.moves).toHaveLength(1);
+    expect(back.state()?.chat.map(m => m.text)).toEqual(['brb']);
 
     guest.send({ type: 'move', game_id: 'g-3', move: { kind: 'place', q: 0, r: 0 } });
     await tick();
-    expect(reloaded.game()?.moves).toHaveLength(2);
+    expect(back.game()?.moves).toHaveLength(2);
+  });
+
+  test('three people: when the host leaves, the lowest peer id takes over and the other follows', async () => {
+    const net = fakeNetwork();
+    const host = player(net, { game_id: 'g-7', player_id: 'alice-001', create: { ruleset: 'havannah', size: 4 } });
+    const b = player(net, { game_id: 'g-7', player_id: 'bob-00001' });
+    const c = player(net, { game_id: 'g-7', player_id: 'carol-001' });
+    await tick();
+    host.send({ type: 'move', game_id: 'g-7', move: { kind: 'place', q: 0, r: 0 } });
+    await tick();
+    host.t.close();
+    await tick(60);
+    expect([b.t.isHost, c.t.isHost]).toEqual([true, false]); // b joined earlier, so it has the lower peer id
+    expect(c.statuses.at(-1)).toBe('open');
+    b.send({ type: 'move', game_id: 'g-7', move: { kind: 'place', q: 1, r: 0 } });
+    await tick();
+    expect(c.game()?.moves).toHaveLength(2);
+    expect(c.state()?.you).toBe('spectator');
+  });
+
+  test('if two hosts meet, the one with more moves wins and everyone follows it', async () => {
+    const net = fakeNetwork();
+    const ahead = memoryStore();
+    const behind = memoryStore();
+    // Build two diverged saved copies of the same game: one at move 2, one at move 1.
+    const a = player(net, {
+      game_id: 'g-8',
+      player_id: 'alice-001',
+      create: { ruleset: 'hex', size: 5 },
+      store: ahead,
+    });
+    const b = player(net, { game_id: 'g-8', player_id: 'bob-00001' });
+    await tick();
+    a.send({ type: 'move', game_id: 'g-8', move: { kind: 'place', q: 1, r: 1 } });
+    await tick();
+    behind.save(ahead.load('g-8')!);
+    b.send({ type: 'move', game_id: 'g-8', move: { kind: 'place', q: 2, r: 2 } });
+    await tick();
+    a.t.close();
+    b.t.close();
+    await tick();
+
+    // Both come back at the same moment with their own copy and each claim the game.
+    const net2 = fakeNetwork();
+    const x = player(net2, { game_id: 'g-8', player_id: 'alice-001', store: behind });
+    const y = player(net2, { game_id: 'g-8', player_id: 'carol-001', store: ahead });
+    await tick(120);
+    expect([x.t.isHost, y.t.isHost].filter(Boolean)).toHaveLength(1);
+    expect(y.t.isHost).toBe(true); // more moves
+    expect(x.game()?.moves).toHaveLength(2);
+  });
+
+  test('anyone who saw the game can resume it, even if the original host never returns', async () => {
+    const net = fakeNetwork();
+    const bobStore = memoryStore();
+    const host = player(net, { game_id: 'g-9', player_id: 'alice-001', create: { ruleset: 'Y', size: 5 } });
+    const guest = player(net, { game_id: 'g-9', player_id: 'bob-00001', store: bobStore });
+    await tick();
+    host.send({ type: 'move', game_id: 'g-9', move: { kind: 'place', q: 0, r: 0 } });
+    await tick();
+    host.t.close();
+    guest.t.close();
+    await tick();
+    const bobAgain = player(net, { game_id: 'g-9', player_id: 'bob-00001', store: bobStore });
+    await tick(80);
+    expect(bobAgain.t.isHost).toBe(true);
+    expect(bobAgain.state()?.you).toBe('player_2');
+    expect(bobAgain.game()?.stones).toEqual({ '0,0': 'player_1' });
   });
 
   test('the host relays moves as small deltas, not full states', async () => {
@@ -204,6 +280,29 @@ describe('p2p transport', () => {
     host.send({ type: 'move', game_id: 'g-4', move: { kind: 'place', q: 1, r: 1 } });
     await tick();
     expect(guest.inbox.at(-1)).toEqual({ type: 'move', n: 0, move: '1,1' });
+    host.t.close();
+  });
+
+  test('rejoining right after leaving survives Trystero\'s "already joined room" error', async () => {
+    const net = fakeNetwork();
+    let failures = 2;
+    const flakyJoin: JoinRoomFn = (config, roomId) => {
+      if (failures-- > 0) throw new Error(`already joined room "${roomId}"`);
+      return net.joinRoom(config, roomId);
+    };
+    const host = player(net, { game_id: 'g-6', player_id: 'alice-001', create: { ruleset: 'hex', size: 5 } });
+    await tick();
+    const inbox: ServerMessage[] = [];
+    const guest = createP2PTransport({
+      game_id: 'g-6',
+      joinRoom: flakyJoin,
+      store: memoryStore(),
+      handlers: { onMessage: m => inbox.push(m), onStatus: () => {} },
+    });
+    guest.send({ type: 'join', game_id: 'g-6', player_id: 'bob-00001', name: 'Bob' });
+    await tick(500);
+    expect(inbox.some(m => m.type === 'state')).toBe(true);
+    guest.close();
     host.t.close();
   });
 

@@ -57,11 +57,14 @@ const alternatingSides = (_cell: Coord, outside: Coord, size: number): EdgeStyle
 };
 
 const SwapRule = ({ mirror = false }: { mirror?: boolean }) => (
-  <li>
-    <b>Swap rule:</b> moving first is an advantage, so after <P1 />
-    's first stone, <P2 /> may <i>swap</i>: take that stone over{mirror ? ' (mirrored to their own side)' : ''} instead
-    of placing one. Then <P1 /> moves again.
-  </li>
+  <>
+    <li>
+      <b>Swap rule:</b> moving first is an advantage, so after the first stone, the other player may <i>swap</i>: take
+      that stone over{mirror ? ' (mirrored to their own sides)' : ''} instead of placing one. Then the first player
+      moves again.
+    </li>
+    <li>In a rematch you keep your colour{mirror ? ' and your sides' : ''}; who moves first alternates.</li>
+  </>
 );
 
 export const RULESET_UI: Record<Ruleset, RulesetUi> = {
@@ -72,12 +75,12 @@ export const RULESET_UI: Record<Ruleset, RulesetUi> = {
     sizeCaption: n => `${n}×${n} rhombus · ${cellCount('hex', n)} cells`,
     edge: (_cell, outside, n) => (outside.r < 0 || outside.r >= n ? 'p1' : 'p2'),
     labels: true,
-    swapHint: "Take over Purple's first stone, mirrored to your side",
+    swapHint: 'Take over the first stone, mirrored to your sides',
     credit: 'Invented by Piet Hein (1942) and, independently, John Nash (1948).',
     rules: (
       <ul>
         <li>
-          <P1 /> owns the top and bottom edges, <P2 /> the left and right. The edges are coloured to match.
+          Each player owns the two opposite edges in their colour: <P1 /> the purple ones, <P2 /> the cyan ones.
         </li>
         <li>Take turns placing one stone on any empty cell.</li>
         <li>
@@ -96,7 +99,7 @@ export const RULESET_UI: Record<Ruleset, RulesetUi> = {
     sizeCaption: n => `Hexagon, ${n} per side · ${cellCount('havannah', n)} cells`,
     edge: alternatingSides,
     marked: (cell, size) => hexagonSides(cell, size).length === 2,
-    swapHint: "Take over Purple's first stone",
+    swapHint: 'Take over the first stone',
     credit: 'Invented by Christian Freeling (1979).',
     rules: (
       <ul>
@@ -127,7 +130,7 @@ export const RULESET_UI: Record<Ruleset, RulesetUi> = {
     sizeLabel: n => String(n),
     sizeCaption: n => `Triangle, ${n} per side · ${cellCount('Y', n)} cells`,
     edge: () => 'neutral',
-    swapHint: "Take over Purple's first stone",
+    swapHint: 'Take over the first stone',
     credit: 'Invented by Claude Shannon (early 1950s) and, independently, Craige Schensted and Charles Titus (1953).',
     rules: (
       <ul>
@@ -148,7 +151,7 @@ export const RULESET_UI: Record<Ruleset, RulesetUi> = {
     sizeLabel: n => String(n),
     sizeCaption: n => `Hexagon, ${n} per side · ${cellCount('yavalath', n)} cells${n === 5 ? ' (standard)' : ''}`,
     edge: () => 'neutral',
-    swapHint: "Take over Purple's first stone",
+    swapHint: 'Take over the first stone',
     credit: 'Designed by Cameron Browne (2007) with his game-designing program Ludi.',
     rules: (
       <ul>
@@ -173,7 +176,7 @@ export const RULESET_UI: Record<Ruleset, RulesetUi> = {
     sizeLabel: n => String(n),
     sizeCaption: n => `Hexagon, ${n} per side · ${cellCount('cross', n)} cells`,
     edge: alternatingSides,
-    swapHint: "Take over Purple's first stone",
+    swapHint: 'Take over the first stone',
     credit: 'Designed by Cameron Browne (2008).',
     rules: (
       <ul>
