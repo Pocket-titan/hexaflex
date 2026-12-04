@@ -1,158 +1,100 @@
-import { createContext, useMemo } from 'react';
-import type { BoardShape, BoardSize, Board as _Board, Hex as _Hex } from 'types';
-import {
-  Dimensions,
-  Layout,
-  Point,
-  divide,
-  gridDimensions,
-  hexDimensions,
-  product,
-} from '../ts/utils';
-import Grid from './Grid';
+import { boardCells, type Coord, coordKey, type GameState, type Player, type Role } from '@hexaflex/engine';
+import { useMemo, useState } from 'react';
+import { boardBounds, boardEdges, hexPoints, hexToPixel } from '../lib/hexmath.ts';
 
-const createHex = (qr: [q: number, r: number]): _Hex => ({
-  qrs: [...qr, -qr[0] - qr[1]],
-  occupied_by: 'nobody',
-});
+const TILE = 0.9; // tile radius relative to cell radius; the rest is the gap between tiles
+const DEPTH = 0.1; // height of the tile's "pressed button" bottom edge
 
-const createBoard = ({
-  size,
-  shape,
-  top,
-}: {
-  size: BoardSize;
-  shape: BoardShape;
-  top: 'flat' | 'pointy';
-}): _Board => {
-  let [width, height] = size;
-  let tiles: _Hex[][] = [];
+const colorClass = (p: Player) => (p === 'player_1' ? 'red' : 'blue');
 
-  switch (shape) {
-    case 'rectangle': {
-      for (let a = 0; a < (top === 'pointy' ? height : width); a++) {
-        let row: _Hex[] = [];
-        let offset = Math.floor(a / 2);
-
-        for (let b = -offset; b < (top === 'pointy' ? width : height) - offset; b++) {
-          row.push(createHex(top === 'pointy' ? [b, a] : [a, b]));
-        }
-
-        tiles.push(row);
-      }
-
-      break;
-    }
-
-    case 'rhombus': {
-      for (let a = 0; a < width; a++) {
-        let row: _Hex[] = [];
-
-        for (let b = 0; b < height; b++) {
-          row.push(createHex(top === 'pointy' ? [a, b] : [-b - a, a]));
-        }
-
-        tiles.push(row);
-      }
-
-      break;
-    }
-
-    case 'hexagon': {
-      const radius = Math.floor(width / 2);
-
-      for (let q = -radius; q <= radius; q++) {
-        let row: _Hex[] = [];
-
-        let r1 = Math.max(-radius, -q - radius);
-        let r2 = Math.min(radius, -q + radius);
-
-        for (let r = r1; r <= r2; r++) {
-          row.push(createHex([q, r]));
-        }
-
-        tiles.push(row);
-      }
-
-      break;
-    }
+function lastPlaced(game: GameState): string | undefined {
+  const last = game.moves.at(-1);
+  if (last?.kind === 'place') return coordKey(last);
+  if (last?.kind === 'swap') {
+    const first = game.moves[0];
+    if (first?.kind === 'place') return coordKey({ q: first.r, r: first.q });
   }
-
-  return { tiles, size, shape, top };
-};
-
-const DEFAULT_BOARD = createBoard({ size: [6, 6], shape: 'rhombus', top: 'pointy' });
-
-const DEFAULT_SIZE = 35;
-const DEFAULT_LAYOUT: Layout = {
-  top: 'pointy',
-  size: [DEFAULT_SIZE, DEFAULT_SIZE],
-  origin: [0, 0],
-};
-
-const LayoutContext = createContext<{ layout: Layout; dimensions: Dimensions; shape: BoardShape }>({
-  layout: DEFAULT_LAYOUT,
-  dimensions: gridDimensions(DEFAULT_BOARD, DEFAULT_LAYOUT),
-  shape: 'rhombus',
-});
-
-class ViewBox {
-  constructor(
-    public minx: number,
-    public miny: number,
-    public width: number,
-    public height: number
-  ) {}
-
-  public toString() {
-    return `${this.minx} ${this.miny} ${this.width} ${this.height}`;
-  }
+  return undefined;
 }
 
-const DEFAULT_VIEWBOX = new ViewBox(-500, -500, 1000, 1000);
+export function Board({ game, you, onPlace }: { game: GameState; you: Role; onPlace: (cell: Coord) => void }) {
+  const { board } = game;
+  const [hover, setHover] = useState<string>();
 
-const Board = ({
-  board,
-  width,
-  height,
-  size = DEFAULT_SIZE,
-  viewBox = DEFAULT_VIEWBOX,
-}: {
-  board: _Board;
-  width: number;
-  height: number;
-  size?: number;
-  viewBox?: ViewBox;
-}) => {
-  const { tiles, top, shape } = board;
-  const test = gridDimensions(board, { top, size: [1, 1], origin: [0, 0] });
-  const maxsize = Math.min(viewBox.width / test.width, viewBox.height / test.height);
+  const { cells, edges, bounds, labels } = useMemo(() => {
+    const cells = boardCells(board);
+    const [width, height] = board.size;
+    const labels = [
+      ...Array.from({ length: width }, (_, q) => ({
+        at: hexToPixel({ q, r: -1 }, board.top),
+        text: String.fromCharCode(97 + q),
+      })),
+      ...Array.from({ length: height }, (_, r) => ({ at: hexToPixel({ q: -1, r }, board.top), text: String(r + 1) })),
+    ];
+    return { cells, edges: boardEdges(board, cells, 1.06), bounds: boardBounds(cells, board.top, 2), labels };
+  }, [board]);
 
-  const layout = { top, size: [maxsize, maxsize] as Point, origin: [0, 0] as Point };
-  const dimensions = gridDimensions(board, layout);
+  const myTurn = !game.winner && you !== 'spectator' && game.turn === you;
+  const chain = useMemo(() => new Set(game.winning_chain?.map(coordKey)), [game.winning_chain]);
+  const last = lastPlaced(game);
+  const tile = hexPoints(board.top, TILE);
 
   return (
     <svg
       className="board"
-      width={width}
-      height={height}
-      viewBox={viewBox.toString()}
-      style={{ backgroundColor: '#313131', overflow: 'visible' }}
-      xmlns="http://www.w3.org/2000/svg"
-      version="1.1"
+      viewBox={`${bounds.minX} ${bounds.minY} ${bounds.width} ${bounds.height}`}
+      role="img"
+      aria-label={`Hex board, ${board.size[0]} by ${board.size[1]}`}
+      onPointerLeave={() => setHover(undefined)}
     >
-      <g>
-        <line x1={0} y1={-500} x2={0} y2={500} stroke="white" strokeWidth={5} />
-        <line x1={-500} y1={0} x2={500} y2={0} stroke="white" strokeWidth={5} />
-        <circle cx={0} cy={0} r={500} fill="white" />
+      <g className="edges">
+        {edges.map((e, i) => (
+          <line
+            key={i}
+            className={`edge edge--${e.edge === 'rows' ? 'red' : 'blue'}`}
+            x1={e.from[0]}
+            y1={e.from[1]}
+            x2={e.to[0]}
+            y2={e.to[1]}
+          />
+        ))}
       </g>
-      <LayoutContext.Provider value={{ layout, dimensions, shape }}>
-        <Grid width={width} height={height} tiles={tiles} />
-      </LayoutContext.Provider>
+
+      <g className="labels">
+        {labels.map(l => (
+          <text key={l.text} x={l.at[0]} y={l.at[1]} dy="0.35em">
+            {l.text}
+          </text>
+        ))}
+      </g>
+
+      {cells.map(cell => {
+        const key = coordKey(cell);
+        const owner = game.stones[key];
+        const [x, y] = hexToPixel(cell, board.top);
+        const playable = myTurn && !owner;
+        const state = owner
+          ? colorClass(owner)
+          : playable && hover === key
+            ? `ghost-${colorClass(you as Player)}`
+            : 'empty';
+        const dimmed = game.winner && chain.size > 0 && owner && !chain.has(key);
+
+        return (
+          // biome-ignore lint/a11y/noStaticElementInteractions: board cells are pointer targets; a keyboard move input is a TODO
+          <g
+            key={key}
+            className={`cell cell--${state}${playable ? ' cell--playable' : ''}${dimmed ? ' cell--dimmed' : ''}`}
+            transform={`translate(${x} ${y})`}
+            onPointerEnter={() => setHover(key)}
+            onClick={playable ? () => onPlace(cell) : undefined}
+          >
+            <polygon className="cell__base" points={tile} transform={`translate(0 ${DEPTH})`} />
+            <polygon className="cell__top" points={tile} transform={owner ? undefined : `translate(0 ${-DEPTH / 3})`} />
+            {last === key && <circle className="cell__last" r={0.18} />}
+          </g>
+        );
+      })}
     </svg>
   );
-};
-
-export default Board;
-
-export { LayoutContext };
+}
