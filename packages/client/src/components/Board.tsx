@@ -1,6 +1,6 @@
 import { boardCells, type Coord, coordKey, type GameState, type Player, type Role, RULESETS } from '@hexaflex/engine';
 import { useMemo, useState } from 'react';
-import { boardBounds, boardEdges, hexPoints, hexToPixel } from '../lib/hexmath.ts';
+import { boardBounds, boardEdges, hexPoints, hexToPixel, joinEdges } from '../lib/hexmath.ts';
 import { playerCls } from '../lib/players.ts';
 import { RULESET_UI } from '../lib/rulesets.tsx';
 import { useMediaQuery } from '../lib/useMediaQuery.ts';
@@ -37,7 +37,7 @@ export function Board({
   const { board, size } = game;
   const ui = RULESET_UI[game.ruleset];
   // On phones every pixel counts: drop the coordinate labels so the board (and its tiles) can grow.
-  const compact = useMediaQuery('(max-width: 600px)');
+  const compact = useMediaQuery('(max-width: 600px), (max-height: 520px)');
   const portrait = useMediaQuery('(max-width: 600px) and (orientation: portrait)');
   const showLabels = Boolean(ui.labels) && !compact;
   const [hover, setHoverState] = useState<string>();
@@ -63,7 +63,8 @@ export function Board({
           })),
         ]
       : [];
-    const edges = boardEdges(board, cells, 1.06).map(e => ({ ...e, style: ui.edge(e.cell, e.outside, size) }));
+    // True corner radius (1), so neighbouring cells share corners and the sides join into clean lines.
+    const edges = joinEdges(boardEdges(board, cells, 1).map(e => ({ ...e, style: ui.edge(e.cell, e.outside, size) })));
     const marked = new Set(cells.filter(c => ui.marked?.(c, size)).map(coordKey));
     return { cells, edges, bounds: boardBounds(cells, board.top, showLabels ? 2 : 1.25), labels, marked };
   }, [board, size, ui, showLabels]);
@@ -95,12 +96,6 @@ export function Board({
       onPointerLeave={() => setHover(undefined, null)}
     >
       <g transform={rotate ? 'rotate(90)' : undefined}>
-        <g className="edges">
-          {edges.map((e, i) => (
-            <line key={i} className={`edge edge--${e.style}`} x1={e.from[0]} y1={e.from[1]} x2={e.to[0]} y2={e.to[1]} />
-          ))}
-        </g>
-
         <g className="labels">
           {labels.map(l => (
             <text key={l.text} x={l.at[0]} y={l.at[1]} dy="0.35em">
@@ -141,6 +136,12 @@ export function Board({
             </g>
           );
         })}
+        {/* Drawn over the tiles, so the tiles' "pressed" bottom edges can't cover the outline. */}
+        <g className="edges">
+          {edges.map((e, i) => (
+            <path key={i} className={`edge edge--${e.style}`} d={e.d} />
+          ))}
+        </g>
       </g>
     </svg>
   );

@@ -57,3 +57,45 @@ export function boardEdges(spec: BoardSpec, cells: Coord[], radius = 1): EdgeSid
 
   return sides;
 }
+
+/**
+ * Joins edge sides that share endpoints (and a style) into continuous polylines, so the board outline
+ * is drawn as clean strokes with real joins instead of separate segments whose caps poke into the
+ * gaps between tiles. Sides must be built with the cells' true corner radius (1) so neighbours share
+ * corners exactly. Returns one SVG path string per run; a run that closes on itself gets a `Z`.
+ */
+export function joinEdges<S extends string>(sides: (EdgeSide & { style: S })[]): { style: S; d: string }[] {
+  const key = ([x, y]: Point) => `${x.toFixed(4)},${y.toFixed(4)}`;
+  const at = new Map<string, number[]>();
+  sides.forEach((side, i) => {
+    for (const p of [side.from, side.to]) at.set(key(p), [...(at.get(key(p)) ?? []), i]);
+  });
+
+  const used = new Set<number>();
+  const runs: { style: S; d: string }[] = [];
+  const nextFrom = (point: Point, style: S) =>
+    (at.get(key(point)) ?? []).find(j => !used.has(j) && sides[j]!.style === style);
+
+  sides.forEach((side, start) => {
+    if (used.has(start)) return;
+    used.add(start);
+    const points: Point[] = [side.from, side.to];
+    // Extend forwards from the end, then backwards from the start.
+    for (const forward of [true, false]) {
+      for (;;) {
+        const tip = forward ? points.at(-1)! : points[0]!;
+        const j = nextFrom(tip, side.style);
+        if (j === undefined) break;
+        used.add(j);
+        const s = sides[j]!;
+        const other = key(s.from) === key(tip) ? s.to : s.from;
+        if (forward) points.push(other);
+        else points.unshift(other);
+      }
+    }
+    const closed = points.length > 2 && key(points[0]!) === key(points.at(-1)!);
+    const coords = (closed ? points.slice(0, -1) : points).map(([x, y]) => `${x.toFixed(4)} ${y.toFixed(4)}`);
+    runs.push({ style: side.style, d: `M${coords.join('L')}${closed ? 'Z' : ''}` });
+  });
+  return runs;
+}

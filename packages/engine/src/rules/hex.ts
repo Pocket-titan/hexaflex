@@ -7,7 +7,7 @@ import { groupOf, type RulesetDef } from './shared.ts';
 export const hex: RulesetDef = {
   id: 'hex',
   sizes: [7, 9, 11, 13, 19],
-  defaultSize: 11,
+  defaultSize: 9,
   range: [3, 25],
   board: n => ({ shape: 'rhombus', size: [n, n], top: 'pointy' }),
   swap: 'mirror',

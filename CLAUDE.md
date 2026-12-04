@@ -125,7 +125,9 @@ Hovers are the chattiest message, so they're throttled to 120ms; don't lower tha
   which makes Cross's "three sides of the same shade" visible; Y/Yavalath: neutral), marked cells
   (Havannah corners), rules text, credits, and outcome messages (`describeOutcome`).
 - `components/Board.tsx`: shape-agnostic SVG renderer. The viewBox fits the board; edges come from
-  `boardEdges` (`lib/hexmath.ts`) and are styled by the ruleset. Coordinate labels appear only for
+  `boardEdges` (`lib/hexmath.ts`), built at the cells' true corner radius (1) and joined into
+  continuous paths by `joinEdges`. They're styled by the ruleset and drawn _over_ the tiles, so the
+  tiles' "pressed" bottom edges can't cover them and there are no segment caps poking into the gaps. Coordinate labels appear only for
   Hex, and only above 600px. **On portrait phones, wide boards (aspect > 1.3, i.e. Hex) are rotated
   90°** (`rotate(90)` on an inner `<g>`, viewBox axes swapped, and the tile "depth" offset turned to
   keep pointing down), which makes tiles about 60% bigger. Rules text therefore never says "top/bottom".
@@ -133,10 +135,26 @@ Hovers are the chattiest message, so they're throttled to 120ms; don't lower tha
 - `components/RulesDialog.tsx`: a native `<dialog>` with a ruleset's rules (Escape, ×, or a
   backdrop click closes it). The round "?" button sits top-left on the game page, and the home page
   has "How to play <game>".
+- `components/Celebration.tsx`: end-of-game effects. Confetti for the winner; a burst of 🇱 for the
+  loser (Twemoji SVG bundled at `public/emoji/regional-l.svg`, CC-BY 4.0, credited in the rules
+  dialog). Pure CSS keyframes, with random values per element as custom properties. They play only
+  when a game ends while the page is open, never for spectators or draws, and never under
+  prefers-reduced-motion.
+- Objective line: `RULESET_UI[r].objective(colour)` gives each game a one-line goal under the game
+  name. The player's colour word is tinted (`.objective__colour--p1/p2`), and spectators get a
+  neutral line.
 - `components/Chat.tsx`: floating chat button (bottom-right, unread badge) and panel. On phones the
   game footer gets symmetric side padding to stay clear of it.
 - `components/SetupPicker.tsx`: game and size picker (home, "not found", "no host" pages).
 - `lib/identity.ts`: player id, name, preferred ruleset, and preferred size per ruleset (localStorage, guarded).
+- **Game page layout never shifts.** The footer is one fixed-height row: actions on the left (Swap,
+  Resign, or Rematch once the game ends), the status centred (a fixed line box, so the bigger "You
+  win!" fits), and a balancing spacer on the right. Banners float above the footer (`.game__toasts`).
+  The spectator count lives on the game-name line. The end-of-game reason is only a tooltip on the
+  status. On phones the actions sit in the bottom-left corner. **Landscape phones**
+  (`orientation: landscape` and `max-height: 520px`) move the header and footer into a left
+  sidebar, the board takes the full height, and the corner buttons stack down the right edge.
+  The phone and landscape overrides live at the end of `styles.css`, so they win on source order.
 - `pages/GamePage.tsx`: click your own name chip to rename yourself (Enter or blur saves, Escape cancels).
 - **Themes.** Light and dark, driven entirely by CSS tokens at the top of `styles.css`. Dark
   applies when the device prefers it (unless the user picked light), or when the user picked dark

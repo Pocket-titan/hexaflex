@@ -173,6 +173,16 @@
   inherits: true;
   initial-value: rgba(0, 0, 0, 0.08);
 }
+@property --confetti-a {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #f4c74f;
+}
+@property --confetti-b {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #f39ab8;
+}
 @property --glow {
   syntax: "<number>";
   inherits: true;
@@ -209,6 +219,8 @@
   --p2-soft: #b5e1e6;
   --on-player: #fff; /* text on a player-coloured surface */
   --danger: #c95656;
+  --confetti-a: #f4c74f; /* confetti accents, next to the player colours */
+  --confetti-b: #f39ab8;
   --warn-bg: #fff3cd;
   --warn-text: #5c4b00;
 
@@ -264,6 +276,8 @@
     --card-shadow-near var(--theme-fade),
     --card-shadow-far var(--theme-fade),
     --inset-color var(--theme-fade),
+    --confetti-a var(--theme-fade),
+    --confetti-b var(--theme-fade),
     --glow var(--theme-fade);
 }
 
@@ -695,6 +709,72 @@ body {
   cursor: default;
 }
 
+/* ---------- end-of-game effects ---------- */
+
+.celebration {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  overflow: hidden;
+  pointer-events: none;
+}
+.confetti {
+  position: absolute;
+  top: 0;
+  left: var(--x);
+  width: var(--w);
+  height: var(--h);
+  background: var(--colour);
+  border-radius: var(--radius);
+  opacity: 0;
+  animation: confetti-fall var(--dur) cubic-bezier(0.25, 0.4, 0.45, 1) var(--delay) forwards;
+}
+@keyframes confetti-fall {
+  0% {
+    opacity: 1;
+    transform: translate3d(0, -5vh, 0) rotate(0deg) rotateY(0deg);
+  }
+  85% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(var(--drift), 105vh, 0) rotate(var(--rot)) rotateY(720deg);
+  }
+}
+.l-emoji {
+  position: absolute;
+  top: var(--y);
+  left: var(--x);
+  width: 56px;
+  height: 56px;
+  opacity: 0;
+  animation: l-pop var(--dur) ease-out var(--delay) forwards;
+}
+/* Fade in quickly while small, grow to the end size, then fade out. */
+@keyframes l-pop {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -50%) rotate(var(--rot)) scale(var(--s0));
+  }
+  14% {
+    opacity: 1;
+    transform: translate(-50%, -50%) rotate(var(--rot)) scale(var(--s0));
+  }
+  70% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -50%) rotate(var(--rot)) scale(var(--s1));
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .celebration {
+    display: none;
+  }
+}
+
 /* ---------- setup picker ---------- */
 
 .setup {
@@ -825,11 +905,35 @@ body {
   }
 }
 .game__footer {
+  position: relative;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 12px;
+  height: 64px; /* fixed: buttons and status come and go without moving the board */
+  padding: 0 16px 10px;
+}
+.game__actions {
+  justify-self: end;
+  display: flex;
+  gap: 8px;
+}
+.game__status {
+  min-width: 0;
+  text-align: center;
+}
+/* Banners float above the footer instead of pushing the board up. */
+.game__toasts {
+  position: absolute;
+  bottom: 100%;
+  left: 0;
+  right: 0;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 10px;
-  padding: 0 16px 20px;
+  gap: 6px;
+  padding-bottom: 6px;
+  pointer-events: none;
 }
 
 .versus {
@@ -958,12 +1062,11 @@ body {
 
 .status {
   margin: 0;
+  overflow: hidden;
   font-size: 18px;
-}
-.status__detail {
-  margin: -4px 0 0;
-  font-size: 15px;
-  color: var(--muted);
+  line-height: 32px; /* same box for the normal and the big (end of game) text */
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 .game__ruleset {
   padding: 2px 8px;
@@ -975,6 +1078,25 @@ body {
   border-radius: 4px;
   cursor: pointer;
 }
+.game__objective {
+  margin: -6px 0 0;
+  font-size: 14px;
+  text-align: center;
+  color: var(--text);
+}
+/* Your colour word: a tint of your colour, still readable as text. */
+.objective__colour {
+  font-weight: 700;
+}
+.objective__colour--p1 {
+  color: color-mix(in srgb, var(--p1) 80%, var(--text));
+}
+.objective__colour--p2 {
+  color: color-mix(in srgb, var(--p2) 80%, var(--text));
+}
+.hint a {
+  color: inherit;
+}
 .game__ruleset:hover {
   color: var(--text);
   background: var(--quiet-hover);
@@ -983,26 +1105,19 @@ body {
   font-size: 24px;
   font-weight: 700;
 }
-
 .share {
   display: flex;
   flex-direction: column;
-  align-items: center;
-  gap: 6px;
-  width: min(460px, 100%);
-  font-size: 15px;
+  gap: 4px;
+  width: min(380px, 60vw);
+  font-size: 13px;
+  color: var(--muted);
 }
+
 .share__row {
   display: flex;
   gap: 8px;
   width: 100%;
-}
-
-.actions {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 8px;
 }
 
 .banner {
@@ -1031,8 +1146,11 @@ body {
 }
 
 .edge {
-  stroke-width: 0.26;
+  fill: none;
+  stroke-width: 0.2;
   stroke-linecap: round;
+  stroke-linejoin: round;
+  pointer-events: none;
 }
 .edge--p1 {
   stroke: var(--p1);
@@ -1108,10 +1226,37 @@ body {
 /* ---------- phone overrides (kept last so they win over the base rules above) ---------- */
 
 @media (max-width: 600px) {
-  /* Keep footer content centred but clear of the floating chat button. */
+  /* Status centred between the action buttons (bottom-left) and the chat button (bottom-right). */
   .game__footer {
-    padding-right: 60px;
-    padding-left: 60px;
+    display: flex;
+    justify-content: center;
+    height: 72px;
+    padding: 0 76px 10px;
+  }
+  .game__actions {
+    position: absolute;
+    left: 10px;
+    top: 0;
+    bottom: 10px;
+    flex-direction: column;
+    justify-content: center;
+    gap: 6px;
+  }
+  .game__actions .button {
+    padding: 6px 10px;
+    font-size: 13px;
+  }
+  .game__footer-end {
+    display: none;
+  }
+  .status {
+    font-size: 16px;
+  }
+  .status--big {
+    font-size: 20px;
+  }
+  .share {
+    width: 100%;
   }
   .chip {
     gap: 4px;
@@ -1121,6 +1266,98 @@ body {
   .chip__you {
     padding: 1px 4px;
     font-size: 10px;
+  }
+}
+
+/* Phones held sideways: the header and footer move into a left sidebar so the board gets the full
+   height; the corner buttons line up down the right edge. */
+@media (orientation: landscape) and (max-height: 520px) {
+  .game {
+    grid-template-columns: minmax(180px, 230px) minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) auto;
+  }
+  .game__header {
+    grid-column: 1;
+    grid-row: 1;
+    align-items: stretch;
+    padding: 10px 6px 0 12px;
+    overflow: hidden;
+  }
+  .game__home {
+    align-self: flex-start;
+  }
+  .logo--small {
+    font-size: 22px;
+  }
+  .versus {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .chip {
+    width: auto;
+    gap: 4px;
+    padding: 6px 10px;
+    font-size: 14px;
+  }
+  .chip--p1 {
+    justify-content: flex-start;
+    border-radius: 6px 6px 0 0;
+  }
+  .chip--p2 {
+    border-radius: 0 0 6px 6px;
+  }
+  .chip--p1 .chip__you {
+    order: 3;
+  }
+  .versus__vs {
+    align-self: center;
+    margin: -6px 0;
+    padding: 2px 8px;
+    font-size: 14px;
+  }
+  .game__ruleset,
+  .game__objective {
+    font-size: 12px;
+  }
+  .game__footer {
+    grid-column: 1;
+    grid-row: 2;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    gap: 6px;
+    height: 96px;
+    padding: 0 6px 10px 12px;
+  }
+  .game__actions {
+    position: static;
+    flex-direction: row;
+    justify-content: center;
+  }
+  .game__footer-end {
+    display: none;
+  }
+  .status {
+    font-size: 16px;
+  }
+  .status--big {
+    font-size: 20px;
+  }
+  .share {
+    width: 100%;
+  }
+  .game__board {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+    padding: 6px 60px 6px 6px;
+  }
+  .corner-button--slot-2 {
+    top: 54px;
+    right: 12px;
+  }
+  .corner-button--slot-3 {
+    top: 98px;
+    right: 12px;
   }
 }
 

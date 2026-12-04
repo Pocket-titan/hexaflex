@@ -31,6 +31,9 @@ export function RulesDialog({ ruleset, open, onClose }: { ruleset: Ruleset; open
         </header>
         <div className="rules">{ui.rules}</div>
         <p className="hint">{ui.credit}</p>
+        <p className="hint">
+          Emoji graphics: <a href="https://github.com/jdecked/twemoji">Twemoji</a> (CC-BY 4.0)
+        </p>
       </div>
     </dialog>
   );

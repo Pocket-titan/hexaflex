@@ -9,7 +9,13 @@ function fakeFactory() {
     const t = { handlers: options.handlers, sent: [] as ClientMessage[], closed: false };
     created.push(t);
     queueMicrotask(() => t.handlers.onStatus('open'));
-    return { isHost: true, send: (m: ClientMessage) => t.sent.push(m), close: () => void (t.closed = true) };
+    return {
+      isHost: true,
+      send: (m: ClientMessage) => t.sent.push(m),
+      close: () => {
+        t.closed = true;
+      },
+    };
   };
   return { created, factory };
 }

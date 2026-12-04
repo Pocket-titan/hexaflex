@@ -34,6 +34,11 @@ export type RulesetUi = {
   labels?: boolean;
   swapHint: string;
   credit: string;
+  /**
+   * One-line goal shown under the game name. `colour` is the player's colour word, tinted (e.g.
+   * "purple"), or null for spectators, who get a neutral version.
+   */
+  objective: (colour: ReactNode | null) => ReactNode;
   rules: ReactNode;
 };
 
@@ -75,6 +80,7 @@ export const RULESET_UI: Record<Ruleset, RulesetUi> = {
     sizeCaption: n => `${n}×${n} rhombus · ${cellCount('hex', n)} cells`,
     edge: (_cell, outside, n) => (outside.r < 0 || outside.r >= n ? 'p1' : 'p2'),
     labels: true,
+    objective: c => (c ? <>Connect the {c} sides</> : 'Each player connects their two coloured sides'),
     swapHint: 'Take over the first stone, mirrored to your sides',
     credit: 'Invented by Piet Hein (1942) and, independently, John Nash (1948).',
     rules: (
@@ -99,6 +105,7 @@ export const RULESET_UI: Record<Ruleset, RulesetUi> = {
     sizeCaption: n => `Hexagon, ${n} per side · ${cellCount('havannah', n)} cells`,
     edge: alternatingSides,
     marked: (cell, size) => hexagonSides(cell, size).length === 2,
+    objective: c => (c ? <>Make a {c} ring, bridge or fork</> : 'Make a ring, a bridge or a fork'),
     swapHint: 'Take over the first stone',
     credit: 'Invented by Christian Freeling (1979).',
     rules: (
@@ -130,6 +137,7 @@ export const RULESET_UI: Record<Ruleset, RulesetUi> = {
     sizeLabel: n => String(n),
     sizeCaption: n => `Triangle, ${n} per side · ${cellCount('Y', n)} cells`,
     edge: () => 'neutral',
+    objective: c => (c ? <>Touch all three sides with one {c} chain</> : 'Touch all three sides with one chain'),
     swapHint: 'Take over the first stone',
     credit: 'Invented by Claude Shannon (early 1950s) and, independently, Craige Schensted and Charles Titus (1953).',
     rules: (
@@ -151,6 +159,7 @@ export const RULESET_UI: Record<Ruleset, RulesetUi> = {
     sizeLabel: n => String(n),
     sizeCaption: n => `Hexagon, ${n} per side · ${cellCount('yavalath', n)} cells${n === 5 ? ' (standard)' : ''}`,
     edge: () => 'neutral',
+    objective: c => (c ? <>Get four {c} in a row, but never three</> : 'Four in a row wins, three in a row loses'),
     swapHint: 'Take over the first stone',
     credit: 'Designed by Cameron Browne (2007) with his game-designing program Ludi.',
     rules: (
@@ -176,6 +185,12 @@ export const RULESET_UI: Record<Ruleset, RulesetUi> = {
     sizeLabel: n => String(n),
     sizeCaption: n => `Hexagon, ${n} per side · ${cellCount('cross', n)} cells`,
     edge: alternatingSides,
+    objective: c =>
+      c ? (
+        <>Join three same-shade sides in {c}, never two opposite ones</>
+      ) : (
+        'Join three same-shade sides, never two opposite ones'
+      ),
     swapHint: 'Take over the first stone',
     credit: 'Designed by Cameron Browne (2008).',
     rules: (

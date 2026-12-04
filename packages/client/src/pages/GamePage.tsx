@@ -1,7 +1,8 @@
-import { canSwap, MAX_NAME_LENGTH, type Player, randomGameId, type Seat } from '@hexaflex/engine';
-import { useEffect, useRef, useState } from 'react';
+import { canSwap, type GameState, MAX_NAME_LENGTH, type Player, randomGameId, type Seat } from '@hexaflex/engine';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router';
 import { Board } from '../components/Board.tsx';
+import { Celebration } from '../components/Celebration.tsx';
 import { Chat } from '../components/Chat.tsx';
 import { Logo } from '../components/Logo.tsx';
 import { RulesButton, RulesDialog } from '../components/RulesDialog.tsx';
@@ -156,6 +157,18 @@ export function GamePage() {
   });
   const [showRules, setShowRules] = useState(false);
 
+  // Celebrate when a game ends while you watch (not when you open an already finished game).
+  const [celebration, setCelebration] = useState<{ kind: 'win' | 'lose'; n: number } | null>(null);
+  const previousOutcome = useRef<GameState['outcome'] | undefined>(undefined);
+  const outcome = game?.outcome;
+  useEffect(() => {
+    if (previousOutcome.current === null && outcome && you !== 'spectator' && outcome.winner !== 'draw') {
+      setCelebration(c => ({ kind: outcome.winner === you ? 'win' : 'lose', n: (c?.n ?? 0) + 1 }));
+    }
+    previousOutcome.current = game ? (outcome ?? null) : undefined;
+  }, [outcome, game, you]);
+  const endCelebration = useCallback(() => setCelebration(null), []);
+
   useEffect(() => {
     join({ game_id: id, create });
     return () => leave();
@@ -243,6 +256,7 @@ export function GamePage() {
     <main className="game">
       <HomeButton />
       <Chat messages={chat} onSend={sendChat} />
+      {celebration && <Celebration key={celebration.n} kind={celebration.kind} onDone={endCelebration} />}
       <RulesButton onClick={() => setShowRules(true)} />
       <RulesDialog ruleset={game.ruleset} open={showRules} onClose={() => setShowRules(false)} />
       <header className="game__header">
@@ -268,7 +282,17 @@ export function GamePage() {
         </div>
         <button type="button" className="game__ruleset" onClick={() => setShowRules(true)} title="How to play">
           {ui.name} · {ui.sizeCaption(game.size).split(' · ')[0]}
+          {spectators > 0 && ` · ${spectators === 1 ? '1 spectator' : `${spectators} spectators`}`}
         </button>
+        <p className="game__objective">
+          {ui.objective(
+            you === 'spectator' ? null : (
+              <span className={`objective__colour objective__colour--${playerCls(you)}`}>
+                {playerName(you).toLowerCase()}
+              </span>
+            )
+          )}
+        </p>
       </header>
 
       <div className="game__board">
@@ -281,21 +305,18 @@ export function GamePage() {
         />
       </div>
 
+      {/* One fixed-height row: actions left, status centred. Nothing in it changes height, so the board never jumps. */}
       <footer className="game__footer">
-        {status !== 'open' && (
-          <div className="banner banner--warn">
-            {TRANSPORT === 'p2p' ? 'The host is offline. Waiting for them to come back…' : 'Reconnecting…'}
-          </div>
-        )}
-        {error && <div className="banner banner--error">{error}</div>}
-        {waiting && you === 'player_1' ? (
-          <ShareLink />
-        ) : (
-          <p className={`status${result ? ' status--big' : ''}`}>{status_text}</p>
-        )}
-        {result && <p className="status__detail">{result.detail}</p>}
+        <div className="game__toasts">
+          {status !== 'open' && (
+            <div className="banner banner--warn">
+              {TRANSPORT === 'p2p' ? 'The host is offline. Waiting for them to come back…' : 'Reconnecting…'}
+            </div>
+          )}
+          {error && <div className="banner banner--error">{error}</div>}
+        </div>
 
-        <div className="actions">
+        <div className="game__actions">
           {canSwap(game, you) && (
             <button
               className="button button--small"
@@ -321,7 +342,18 @@ export function GamePage() {
             </button>
           )}
         </div>
-        {spectators > 0 && <p className="hint">{spectators === 1 ? '1 spectator' : `${spectators} spectators`}</p>}
+
+        <div className="game__status">
+          {waiting && you === 'player_1' ? (
+            <ShareLink />
+          ) : (
+            <p className={`status${result ? ' status--big' : ''}`} title={result?.detail}>
+              {status_text}
+            </p>
+          )}
+        </div>
+
+        <div className="game__footer-end" aria-hidden="true" />
       </footer>
     </main>
   );
