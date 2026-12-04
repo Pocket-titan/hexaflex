@@ -1,9 +1,21 @@
-import type { Coord, GameState, Move, Player, Role, Seat } from '@hexaflex/engine';
+import {
+  applyWireMove,
+  type ClientMessage,
+  type Coord,
+  fromRecord,
+  type GameState,
+  isValidSuccessor,
+  type Move,
+  type Player,
+  type Role,
+  type Ruleset,
+  type Seat,
+} from '@hexaflex/engine';
 import { create } from 'zustand';
 import { getName, getPlayerId } from '../lib/identity.ts';
 import { createTransport, type Status, type Transport } from '../net/index.ts';
 
-type Current = { game_id: string; create?: { size: number } };
+type Current = { game_id: string; create?: { ruleset: Ruleset; size: number } };
 
 type ConnectionState = {
   status: Status;
@@ -31,8 +43,9 @@ let transport: Transport | undefined;
 let session = 0;
 let errorTimer: ReturnType<typeof setTimeout> | undefined;
 
-// Hover throttling: send at most every HOVER_MS, always ending with the latest position.
-const HOVER_MS = 60;
+// Hover throttling: send at most every HOVER_MS, always ending with the latest position. Hovers are
+// the chattiest message (they may go through the paid TURN relay), so keep this from getting too low.
+const HOVER_MS = 120;
 let hoverSent: string | undefined;
 let hoverPending: { cell: Coord | null } | undefined;
 let hoverTimer: ReturnType<typeof setTimeout> | undefined;
@@ -47,8 +60,20 @@ const initial: Partial<ConnectionState> = {
 };
 
 export const useConnection = create<ConnectionState>((set, get) => {
-  const send: Transport['send'] = msg => transport?.send(msg);
+  const send = (msg: ClientMessage) => transport?.send(msg);
   const gameId = () => get().current?.game_id;
+
+  const showError = (message: string) => {
+    clearTimeout(errorTimer);
+    set({ error: message });
+    errorTimer = setTimeout(() => set({ error: undefined }), 3000);
+  };
+
+  const sendJoin = () => {
+    const current = get().current;
+    if (!current) return;
+    send({ type: 'join', game_id: current.game_id, player_id: getPlayerId(), name: getName(), create: current.create });
+  };
 
   return {
     status: 'closed',
@@ -74,8 +99,35 @@ export const useConnection = create<ConnectionState>((set, get) => {
           onMessage: msg => {
             if (mine !== session) return;
             switch (msg.type) {
-              case 'state':
-                set({ game: msg.game, seats: msg.seats, you: msg.you, notFound: false });
+              case 'state': {
+                // Rebuilding from the move log validates every move; then make sure history wasn't rewritten.
+                const result = fromRecord(msg.game);
+                if (!result.ok || !isValidSuccessor(get().game, result.state)) {
+                  showError('Received an invalid game state. It was ignored.');
+                  break;
+                }
+                set({ game: result.state, seats: msg.seats, you: msg.you, notFound: false });
+                break;
+              }
+              case 'move': {
+                const game = get().game;
+                if (!game) break;
+                if (msg.n !== game.moves.length) {
+                  // We missed something: ask for a full state again. (A duplicate, n too low, is ignored.)
+                  if (msg.n > game.moves.length) sendJoin();
+                  break;
+                }
+                const result = applyWireMove(game, msg.move);
+                if (!result.ok) {
+                  showError('Received an invalid move. Resyncing…');
+                  sendJoin();
+                  break;
+                }
+                set({ game: result.state });
+                break;
+              }
+              case 'seats':
+                set({ seats: msg.seats });
                 break;
               case 'hover':
                 set(state => ({ hovers: { ...state.hovers, [msg.role]: msg.cell ?? undefined } }));
@@ -84,22 +136,14 @@ export const useConnection = create<ConnectionState>((set, get) => {
                 set({ notFound: true, game: undefined });
                 break;
               case 'error':
-                clearTimeout(errorTimer);
-                set({ error: msg.message });
-                errorTimer = setTimeout(() => set({ error: undefined }), 3000);
+                showError(msg.message);
                 break;
             }
           },
         },
       });
       transport = t;
-      t.send({
-        type: 'join',
-        game_id: current.game_id,
-        player_id: getPlayerId(),
-        name: getName(),
-        create: current.create,
-      });
+      sendJoin();
     },
 
     leave: () => {

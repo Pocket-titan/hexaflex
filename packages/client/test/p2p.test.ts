@@ -1,5 +1,12 @@
 import { describe, expect, test } from 'bun:test';
-import type { ClientMessage, RoomSnapshot, ServerMessage } from '@hexaflex/engine';
+import {
+  applyWireMove,
+  type ClientMessage,
+  fromRecord,
+  type GameState,
+  type RoomSnapshot,
+  type ServerMessage,
+} from '@hexaflex/engine';
 import { createP2PTransport, type HostStore, type JoinRoomFn, type MiniRoom } from '../src/net/p2p.ts';
 import type { Status } from '../src/net/transport.ts';
 
@@ -74,13 +81,13 @@ function fakeNetwork() {
 
 function memoryStore(): HostStore & { data: Map<string, RoomSnapshot> } {
   const data = new Map<string, RoomSnapshot>();
-  return { data, load: id => data.get(id), save: s => void data.set(s.state.id, JSON.parse(JSON.stringify(s))) };
+  return { data, load: id => data.get(id), save: s => void data.set(s.record.id, JSON.parse(JSON.stringify(s))) };
 }
 
 /** One browser tab playing a game. */
 function player(
   net: ReturnType<typeof fakeNetwork>,
-  opts: { game_id: string; player_id: string; create?: { size: number }; store?: HostStore }
+  opts: { game_id: string; player_id: string; create?: { ruleset: 'hex'; size: number }; store?: HostStore }
 ) {
   const inbox: ServerMessage[] = [];
   const statuses: Status[] = [];
@@ -96,7 +103,22 @@ function player(
   send({ type: 'join', game_id: opts.game_id, player_id: opts.player_id, name: opts.player_id, create: opts.create });
   const state = () =>
     inbox.filter(m => m.type === 'state').at(-1) as Extract<ServerMessage, { type: 'state' }> | undefined;
-  return { t, inbox, statuses, send, state };
+  /** The current game, derived like the store does: last full state plus the move deltas after it. */
+  const game = (): GameState | undefined => {
+    const i = inbox.findLastIndex(m => m.type === 'state');
+    if (i < 0) return undefined;
+    const base = fromRecord((inbox[i] as Extract<ServerMessage, { type: 'state' }>).game);
+    if (!base.ok) throw new Error(base.error);
+    let g = base.state;
+    for (const m of inbox.slice(i + 1)) {
+      if (m.type !== 'move' || m.n !== g.moves.length) continue;
+      const r = applyWireMove(g, m.move);
+      if (!r.ok) throw new Error(r.error);
+      g = r.state;
+    }
+    return g;
+  };
+  return { t, inbox, statuses, send, state, game };
 }
 
 const tick = (ms = 20) => new Promise(r => setTimeout(r, ms));
@@ -104,7 +126,7 @@ const tick = (ms = 20) => new Promise(r => setTimeout(r, ms));
 describe('p2p transport', () => {
   test('host and guest play over the network; the host referees', async () => {
     const net = fakeNetwork();
-    const host = player(net, { game_id: 'g-1', player_id: 'alice-001', create: { size: 5 } });
+    const host = player(net, { game_id: 'g-1', player_id: 'alice-001', create: { ruleset: 'hex', size: 5 } });
     await tick();
     expect(host.t.isHost).toBe(true);
     expect(host.state()?.you).toBe('player_1');
@@ -117,7 +139,7 @@ describe('p2p transport', () => {
 
     host.send({ type: 'move', game_id: 'g-1', move: { kind: 'place', q: 2, r: 2 } });
     await tick();
-    expect(guest.state()?.game.stones).toEqual({ '2,2': 'player_1' });
+    expect(guest.game()?.stones).toEqual({ '2,2': 'player_1' });
 
     // Out-of-turn moves are rejected by the host's referee.
     host.send({ type: 'move', game_id: 'g-1', move: { kind: 'place', q: 0, r: 0 } });
@@ -126,14 +148,14 @@ describe('p2p transport', () => {
 
     guest.send({ type: 'move', game_id: 'g-1', move: { kind: 'swap' } });
     await tick();
-    expect(host.state()?.game.stones).toEqual({ '2,2': 'player_2' });
+    expect(host.game()?.stones).toEqual({ '2,2': 'player_2' });
   });
 
   test('a guest that arrives first reports no_host, then connects when the host shows up', async () => {
     const net = fakeNetwork();
     const store = memoryStore();
     // The host made the game earlier and closed the tab; it's in their storage.
-    const first = player(net, { game_id: 'g-2', player_id: 'alice-001', create: { size: 5 }, store });
+    const first = player(net, { game_id: 'g-2', player_id: 'alice-001', create: { ruleset: 'hex', size: 5 }, store });
     await tick();
     first.t.close();
     await tick();
@@ -153,7 +175,7 @@ describe('p2p transport', () => {
   test('the host can reload: the game resumes from storage and guests reconnect', async () => {
     const net = fakeNetwork();
     const store = memoryStore();
-    const host = player(net, { game_id: 'g-3', player_id: 'alice-001', create: { size: 5 }, store });
+    const host = player(net, { game_id: 'g-3', player_id: 'alice-001', create: { ruleset: 'hex', size: 5 }, store });
     const guest = player(net, { game_id: 'g-3', player_id: 'bob-00001' });
     await tick();
     host.send({ type: 'move', game_id: 'g-3', move: { kind: 'place', q: 1, r: 1 } });
@@ -166,40 +188,28 @@ describe('p2p transport', () => {
     const reloaded = player(net, { game_id: 'g-3', player_id: 'alice-001', store });
     await tick();
     expect(reloaded.state()?.you).toBe('player_1');
-    expect(reloaded.state()?.game.moves).toHaveLength(1);
+    expect(reloaded.game()?.moves).toHaveLength(1);
     expect(guest.statuses.at(-1)).toBe('open');
 
     guest.send({ type: 'move', game_id: 'g-3', move: { kind: 'place', q: 0, r: 0 } });
     await tick();
-    expect(reloaded.state()?.game.moves).toHaveLength(2);
+    expect(reloaded.game()?.moves).toHaveLength(2);
   });
 
-  test('guests reject doctored states from the host', async () => {
+  test('the host relays moves as small deltas, not full states', async () => {
     const net = fakeNetwork();
-    const host = player(net, { game_id: 'g-4', player_id: 'alice-001', create: { size: 5 } });
+    const host = player(net, { game_id: 'g-4', player_id: 'alice-001', create: { ruleset: 'hex', size: 5 } });
     const guest = player(net, { game_id: 'g-4', player_id: 'bob-00001' });
     await tick();
-    const honest = guest.state();
-    expect(honest).toBeDefined();
-
-    const hostPeer = net.peerIds('g-4')[0]!;
-    const forged: ServerMessage = {
-      ...honest!,
-      game: { ...honest!.game, stones: { '0,0': 'player_1', '0,1': 'player_1' } },
-    };
-    net.inject('g-4', 's2c', hostPeer, JSON.stringify(forged));
+    host.send({ type: 'move', game_id: 'g-4', move: { kind: 'place', q: 1, r: 1 } });
     await tick();
-    expect(guest.state()).toEqual(honest!);
-    expect(guest.inbox.at(-1)).toEqual({
-      type: 'error',
-      message: 'The host sent an invalid game state. It was ignored.',
-    });
+    expect(guest.inbox.at(-1)).toEqual({ type: 'move', n: 0, move: '1,1' });
     host.t.close();
   });
 
   test('messages from peers that are not the host are ignored', async () => {
     const net = fakeNetwork();
-    player(net, { game_id: 'g-5', player_id: 'alice-001', create: { size: 5 } });
+    player(net, { game_id: 'g-5', player_id: 'alice-001', create: { ruleset: 'hex', size: 5 } });
     const guest = player(net, { game_id: 'g-5', player_id: 'bob-00001' });
     player(net, { game_id: 'g-5', player_id: 'carol-001' });
     await tick();

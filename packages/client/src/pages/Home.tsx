@@ -1,20 +1,33 @@
-import { DEFAULT_HEX_SIZE, MAX_NAME_LENGTH, randomGameId } from '@hexaflex/engine';
+import { MAX_NAME_LENGTH, randomGameId } from '@hexaflex/engine';
 import { useState } from 'react';
 import { useNavigate } from 'react-router';
 import { Logo } from '../components/Logo.tsx';
-import { SizePicker } from '../components/SizePicker.tsx';
-import { getName, getPreferredSize, setName, setPreferredSize } from '../lib/identity.ts';
+import { RulesDialog } from '../components/RulesDialog.tsx';
+import { type Setup, SetupPicker } from '../components/SetupPicker.tsx';
+import {
+  getName,
+  getPreferredRuleset,
+  getPreferredSize,
+  setName,
+  setPreferredRuleset,
+  setPreferredSize,
+} from '../lib/identity.ts';
+import { RULESET_UI } from '../lib/rulesets.tsx';
 
 export function Home() {
   const navigate = useNavigate();
   const [name, setNameState] = useState(getName);
-  const [size, setSize] = useState(() => getPreferredSize(DEFAULT_HEX_SIZE));
+  const [setup, setSetup] = useState<Setup>(() => {
+    const ruleset = getPreferredRuleset();
+    return { ruleset, size: getPreferredSize(ruleset) };
+  });
   const [showRules, setShowRules] = useState(false);
 
   const newGame = () => {
     setName(name.trim());
-    setPreferredSize(size);
-    navigate(`/${randomGameId()}`, { state: { create: { size } } });
+    setPreferredRuleset(setup.ruleset);
+    setPreferredSize(setup.ruleset, setup.size);
+    navigate(`/${randomGameId()}`, { state: { create: setup } });
   };
 
   return (
@@ -35,30 +48,16 @@ export function Home() {
           value={name}
           onChange={e => setNameState(e.target.value)}
         />
-        <SizePicker value={size} onChange={setSize} />
+        <SetupPicker value={setup} onChange={setSetup} sizeFor={getPreferredSize} />
         <button className="button button--primary" type="submit">
-          New game
+          New game of {RULESET_UI[setup.ruleset].name}
         </button>
-        <button className="button" type="button" onClick={() => setShowRules(s => !s)} aria-expanded={showRules}>
-          How to play
+        <button className="button" type="button" onClick={() => setShowRules(true)}>
+          How to play {RULESET_UI[setup.ruleset].name}
         </button>
-        {showRules && (
-          <div className="rules">
-            <p>
-              <b className="p1">Purple</b> connects top and bottom. <b className="p2">Cyan</b> connects left and right.
-            </p>
-            <p>
-              Take turns placing a stone on any empty hex. The first to connect their two sides wins. Hex never ends in
-              a draw.
-            </p>
-            <p>
-              Moving first is a big advantage, so after Purple's first stone, Cyan may <b>swap</b> and take that stone
-              over instead.
-            </p>
-          </div>
-        )}
         <p className="hint">Start a game, then send the link to a friend.</p>
       </form>
+      <RulesDialog ruleset={setup.ruleset} open={showRules} onClose={() => setShowRules(false)} />
     </main>
   );
 }

@@ -1,4 +1,4 @@
-import type { ClientMessage, ServerMessage } from '@hexaflex/engine';
+import type { ClientMessage, Ruleset, ServerMessage } from '@hexaflex/engine';
 
 /**
  * - connecting: looking for the server or the game's host
@@ -23,6 +23,6 @@ export type Transport = {
 
 export type TransportFactory = (options: {
   game_id: string;
-  create?: { size: number };
+  create?: { ruleset: Ruleset; size: number };
   handlers: TransportHandlers;
 }) => Transport;

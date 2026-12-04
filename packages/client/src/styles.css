@@ -17,6 +17,11 @@
 
   --tile: #e6e6e6;
   --tile-base: #c9c9c9;
+  /* Neutral board edges, for games whose sides don't belong to a player. a/b alternate around a hexagon. */
+  --edge-a: #c3c3cc;
+  --edge-b: #8f8f9e;
+  --edge-corner: #d9d9e0;
+  --edge-neutral: #b0b0bb;
 
   /* Player colours: muted, slightly dusty, same lightness relationship as tix's coral/sky. */
   --p1: #9a7bd6; /* purple */
@@ -60,6 +65,10 @@
     --quiet-hover: #2d2d36;
     --tile: #34343f;
     --tile-base: #212128;
+    --edge-a: #4b4b59;
+    --edge-b: #77778a;
+    --edge-corner: #3a3a46;
+    --edge-neutral: #55556a;
     /* Slightly brighter player colours so stones pop on dark tiles; soft variants are dark tints. */
     --p1: #ab8ee8;
     --p1-base: #7c61c4;
@@ -93,6 +102,10 @@
   --quiet-hover: #2d2d36;
   --tile: #34343f;
   --tile-base: #212128;
+  --edge-a: #4b4b59;
+  --edge-b: #77778a;
+  --edge-corner: #3a3a46;
+  --edge-neutral: #55556a;
   /* Slightly brighter player colours so stones pop on dark tiles; soft variants are dark tints. */
   --p1: #ab8ee8;
   --p1-base: #7c61c4;
@@ -171,7 +184,7 @@ body {
   display: flex;
   flex-direction: column;
   gap: 12px;
-  width: min(360px, 100%);
+  width: min(400px, 100%);
   padding: 20px;
   background: var(--card);
   border-radius: 12px;
@@ -258,12 +271,13 @@ body {
 }
 
 .segmented {
-  display: grid;
-  grid-template-columns: repeat(5, 1fr);
+  display: flex;
   gap: 6px;
 }
 .segmented button {
-  padding: 8px 0;
+  flex: 1 1 0;
+  min-width: 0;
+  padding: 8px 2px;
   font: inherit;
   font-size: 13px;
   color: var(--text);
@@ -272,6 +286,11 @@ body {
   border-radius: 6px;
   box-shadow: 0 2px 0 var(--tile-base);
   cursor: pointer;
+}
+/* The game picker's names are longer than the size labels. */
+.segmented[aria-label="Game"] button {
+  font-size: 12px;
+  white-space: nowrap;
 }
 .segmented button.is-active {
   color: var(--on-player);
@@ -294,12 +313,11 @@ body {
   margin: 0 0 8px;
 }
 
-/* ---------- theme toggle ---------- */
+/* ---------- corner buttons (theme toggle, rules) ---------- */
 
-.theme-toggle {
+.corner-button {
   position: fixed;
   top: 10px;
-  right: 12px;
   z-index: 10;
   display: grid;
   place-items: center;
@@ -316,20 +334,101 @@ body {
     transform 80ms,
     color 120ms;
 }
-.theme-toggle:hover {
+.corner-button:hover {
   color: var(--text);
 }
-.theme-toggle:active {
+.corner-button:active {
   transform: translateY(2px);
   box-shadow: none;
 }
-.theme-toggle:focus-visible {
+.corner-button:focus-visible {
   outline: 3px solid var(--p2-soft);
   outline-offset: 2px;
 }
-.theme-toggle svg {
+.corner-button--right {
+  right: 12px;
+}
+.corner-button--left {
+  left: 12px;
+  font: inherit;
+  font-size: 18px;
+  font-weight: 700;
+}
+.corner-button svg {
   width: 20px;
   height: 20px;
+}
+
+/* ---------- setup picker ---------- */
+
+.setup {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.setup__tagline {
+  margin: 0;
+  font-size: 14px;
+  text-align: center;
+  color: var(--muted);
+}
+
+/* ---------- rules dialog ---------- */
+
+.rules-dialog {
+  width: min(460px, calc(100vw - 32px));
+  max-height: min(80vh, 720px);
+  padding: 0;
+  color: var(--text);
+  background: var(--card);
+  border: none;
+  border-radius: 12px;
+  box-shadow: var(--card-shadow);
+}
+.rules-dialog::backdrop {
+  background: rgba(0, 0, 0, 0.45);
+}
+.rules-dialog__body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 20px;
+}
+.rules-dialog__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.rules-dialog__header h2 {
+  margin: 0;
+  font-size: 20px;
+}
+.rules-dialog__close {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  font-size: 22px;
+  line-height: 1;
+  color: var(--muted);
+  background: var(--control);
+  border: none;
+  border-radius: 50%;
+  cursor: pointer;
+}
+.rules-dialog__close:hover {
+  color: var(--text);
+}
+.rules ul {
+  margin: 0;
+  padding-left: 20px;
+}
+.rules li {
+  margin-bottom: 6px;
+}
+.rules li ul {
+  margin-top: 6px;
 }
 
 /* ---------- pages ---------- */
@@ -520,6 +619,25 @@ body {
   margin: 0;
   font-size: 18px;
 }
+.status__detail {
+  margin: -4px 0 0;
+  font-size: 15px;
+  color: var(--muted);
+}
+.game__ruleset {
+  padding: 2px 8px;
+  font: inherit;
+  font-size: 13px;
+  color: var(--muted);
+  background: none;
+  border: none;
+  border-radius: 4px;
+  cursor: pointer;
+}
+.game__ruleset:hover {
+  color: var(--text);
+  background: var(--quiet-hover);
+}
 .status--big {
   font-size: 24px;
   font-weight: 700;
@@ -580,6 +698,18 @@ body {
 .edge--p2 {
   stroke: var(--p2);
 }
+.edge--a {
+  stroke: var(--edge-a);
+}
+.edge--b {
+  stroke: var(--edge-b);
+}
+.edge--corner {
+  stroke: var(--edge-corner);
+}
+.edge--neutral {
+  stroke: var(--edge-neutral);
+}
 
 .labels text {
   font-size: 0.42px;
@@ -593,6 +723,10 @@ body {
 .cell__top {
   fill: var(--tile);
   transition: fill 120ms;
+}
+/* Marked cells (Havannah's corners): a tint of the text colour, so it adapts to the theme. */
+.cell--marked .cell__top {
+  fill: color-mix(in srgb, var(--tile) 82%, var(--text));
 }
 .cell--playable {
   cursor: pointer;

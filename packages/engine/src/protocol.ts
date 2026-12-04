@@ -1,8 +1,12 @@
-import type { Coord, GameState, Move, Player, Role } from './types.ts';
+import type { GameRecord, WireMove } from './game.ts';
+import type { Coord, Move, Player, Role, Ruleset } from './types.ts';
 
 /**
- * Wire protocol between the client and the game server: JSON over a single WebSocket at /ws.
- * The server is authoritative. It runs `applyMove` and broadcasts the resulting state.
+ * Wire protocol between a client and the referee (the Bun server, or the P2P host's browser): JSON
+ * strings. The referee is authoritative. To keep traffic small (it may go through a paid TURN relay),
+ * the full game is sent once (`state`, as a compact GameRecord) when you join or a rematch starts;
+ * after that each move is a tiny `move` delta that clients apply with the same rules engine, and
+ * presence/name changes are `seats` messages.
  */
 
 export type Seat = { role: Role; name: string; online: boolean };
@@ -15,7 +19,7 @@ export type ClientMessage =
       player_id: string;
       name: string;
       /** If set and the game doesn't exist yet, the server creates it. */
-      create?: { size: number };
+      create?: { ruleset: Ruleset; size: number };
     }
   | { type: 'move'; game_id: string; move: Move }
   | { type: 'rematch'; game_id: string }
@@ -24,7 +28,11 @@ export type ClientMessage =
   | { type: 'hover'; game_id: string; cell: Coord | null };
 
 export type ServerMessage =
-  | { type: 'state'; game: GameState; seats: Seat[]; you: Role }
+  /** Full sync: on join, on rematch. Clients rebuild (and thereby validate) the game with `fromRecord`. */
+  | { type: 'state'; game: GameRecord; seats: Seat[]; you: Role }
+  /** One move; `n` is its index in the move log, so a client can detect a gap and resync. */
+  | { type: 'move'; n: number; move: WireMove }
+  | { type: 'seats'; seats: Seat[] }
   | { type: 'hover'; role: Player; cell: Coord | null }
   | { type: 'not_found'; game_id: string }
   | { type: 'error'; message: string };

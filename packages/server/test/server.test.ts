@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
-import type { ClientMessage, ServerMessage } from '@hexaflex/engine';
+import { applyWireMove, type ClientMessage, fromRecord, type GameState, type ServerMessage } from '@hexaflex/engine';
 import { startServer } from '../src/index.ts';
 
 let app: ReturnType<typeof startServer>;
@@ -11,19 +11,30 @@ beforeAll(() => {
 });
 afterAll(() => app.stop());
 
-/** A tiny test client that queues incoming messages. */
+/** A tiny test client: queues incoming messages and tracks the game like the real store does. */
 async function client() {
   const ws = new WebSocket(url);
   const inbox: ServerMessage[] = [];
   const waiters: ((m: ServerMessage) => void)[] = [];
+  let game: GameState | undefined;
   ws.onmessage = e => {
     const msg = JSON.parse(String(e.data)) as ServerMessage;
+    if (msg.type === 'state') {
+      const r = fromRecord(msg.game);
+      if (r.ok) game = r.state;
+    } else if (msg.type === 'move' && game && msg.n === game.moves.length) {
+      const r = applyWireMove(game, msg.move);
+      if (r.ok) game = r.state;
+    }
     const waiter = waiters.shift();
     waiter ? waiter(msg) : inbox.push(msg);
   };
-  await new Promise(r => (ws.onopen = r));
+  await new Promise(r => {
+    ws.onopen = r;
+  });
   return {
     send: (m: ClientMessage) => ws.send(JSON.stringify(m)),
+    game: () => game,
     next: () =>
       new Promise<ServerMessage>((resolve, reject) => {
         const queued = inbox.shift();
@@ -59,9 +70,8 @@ describe('game server', () => {
     a.send({ type: 'join', game_id, player_id: 'alice-000001', name: 'Alice' });
     expect(await a.next()).toEqual({ type: 'not_found', game_id });
 
-    a.send({ type: 'join', game_id, player_id: 'alice-000001', name: 'Alice', create: { size: 5 } });
-    const s1 = await a.until('state');
-    expect(s1.you).toBe('player_1');
+    a.send({ type: 'join', game_id, player_id: 'alice-000001', name: 'Alice', create: { ruleset: 'hex', size: 5 } });
+    expect((await a.until('state')).you).toBe('player_1');
 
     b.send({ type: 'join', game_id, player_id: 'bob-00000001', name: 'Bob' });
     expect((await b.until('state')).you).toBe('player_2');
@@ -81,18 +91,18 @@ describe('game server', () => {
     expect((await c.until('error')).message).toBe('Spectators cannot move');
 
     a.send({ type: 'move', game_id, move: { kind: 'place', q: 1, r: 2 } });
-    const afterMove = await c.until('state', m => m.game.moves.length === 1);
-    expect(afterMove.game.stones).toEqual({ '1,2': 'player_1' });
+    expect(await c.until('move')).toEqual({ type: 'move', n: 0, move: '1,2' });
+    expect(c.game()?.stones).toEqual({ '1,2': 'player_1' });
 
     b.send({ type: 'move', game_id, move: { kind: 'swap' } });
-    const afterSwap = await a.until('state', m => m.game.moves.length === 2);
-    expect(afterSwap.game.stones).toEqual({ '2,1': 'player_2' });
+    await a.until('move', m => m.n === 1);
+    expect(a.game()?.stones).toEqual({ '2,1': 'player_2' });
 
     a.send({ type: 'move', game_id, move: { kind: 'resign' } });
-    const over = await b.until('state', m => m.game.winner !== null);
-    expect(over.game.winner).toBe('player_2');
+    await b.until('move', m => m.move === 'r1');
+    expect(b.game()?.outcome?.winner).toBe('player_2');
 
-    // Rematch swaps colours.
+    // Rematch swaps colours and resends the full state.
     b.send({ type: 'rematch', game_id });
     const fresh = await a.until('state', m => m.game.moves.length === 0);
     expect(fresh.you).toBe('player_2');
@@ -102,17 +112,31 @@ describe('game server', () => {
     c.close();
   });
 
+  test('every ruleset can be created and played over the wire', async () => {
+    for (const ruleset of ['havannah', 'Y', 'yavalath', 'cross'] as const) {
+      const a = await client();
+      const game_id = `wire-${ruleset.toLowerCase()}`;
+      a.send({ type: 'join', game_id, player_id: 'alice-000009', name: 'A', create: { ruleset, size: 5 } });
+      await a.until('state');
+      expect(a.game()?.ruleset).toBe(ruleset);
+      a.send({ type: 'move', game_id, move: { kind: 'place', q: 0, r: 0 } });
+      await a.until('move');
+      expect(a.game()?.stones).toEqual({ '0,0': 'player_1' });
+      a.close();
+    }
+  });
+
   test('a reconnecting player gets their seat back', async () => {
     const game_id = 'test-game-2';
     const a = await client();
-    a.send({ type: 'join', game_id, player_id: 'alice-000002', name: 'Alice', create: { size: 7 } });
+    a.send({ type: 'join', game_id, player_id: 'alice-000002', name: 'Alice', create: { ruleset: 'hex', size: 7 } });
     await a.until('state');
     const b = await client();
     b.send({ type: 'join', game_id, player_id: 'bob-00000002', name: 'Bob' });
     await b.until('state');
 
     b.close();
-    const offline = await a.until('state', m => m.seats.some(s => s.role === 'player_2' && !s.online));
+    const offline = await a.until('seats', m => m.seats.some(s => s.role === 'player_2' && !s.online));
     expect(offline).toBeTruthy();
 
     const b2 = await client();
@@ -130,7 +154,13 @@ describe('game server', () => {
     expect((await a.until('error')).message).toBe('Malformed message');
     a.send({ type: 'join', game_id: '../../etc', player_id: 'x'.repeat(10), name: '' });
     expect((await a.until('error')).message).toBe('Invalid game id');
-    a.send({ type: 'join', game_id: 'abc-def', player_id: 'abcdefgh', name: '', create: { size: 999 } });
+    a.send({
+      type: 'join',
+      game_id: 'abc-def',
+      player_id: 'abcdefgh',
+      name: '',
+      create: { ruleset: 'hex', size: 999 },
+    });
     expect((await a.until('error')).message).toContain('Invalid board size');
     a.close();
   });

@@ -49,6 +49,16 @@ export function boardCells({ shape, size, top }: BoardSpec): Coord[] {
       break;
     }
 
+    case 'triangle': {
+      // Apex at the top: row r has r + 1 cells, q from -r to 0. Sides: q = 0, s = 0 (q + r = 0), r = n - 1.
+      for (let r = 0; r < width; r++) {
+        for (let q = -r; q <= 0; q++) {
+          cells.push({ q, r });
+        }
+      }
+      break;
+    }
+
     case 'hexagon': {
       const radius = Math.floor(width / 2);
       for (let q = -radius; q <= radius; q++) {
@@ -74,6 +84,8 @@ export function isOnBoard(spec: BoardSpec, { q, r }: Coord): boolean {
       const radius = Math.floor(width / 2);
       return Math.max(Math.abs(q), Math.abs(r), Math.abs(q + r)) <= radius;
     }
+    case 'triangle':
+      return r >= 0 && r < width && q <= 0 && q >= -r;
     case 'rectangle':
       return boardCells(spec).some(c => c.q === q && c.r === r);
   }

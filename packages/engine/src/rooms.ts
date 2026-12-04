@@ -1,6 +1,7 @@
 import { isOnBoard } from './board.ts';
-import { applyMove, createHexGame } from './hex.ts';
+import { applyMove, createGame, encodeMove, fromRecord, type GameRecord, toRecord } from './game.ts';
 import { type ClientMessage, GAME_ID_PATTERN, MAX_NAME_LENGTH, type Seat, type ServerMessage } from './protocol.ts';
+import { isRuleset } from './rules/index.ts';
 import type { GameState, Role } from './types.ts';
 
 /**
@@ -22,7 +23,7 @@ type Room = {
 
 /** A room minus its live connections, for persisting a hosted game (e.g. to localStorage). */
 export type RoomSnapshot = {
-  state: GameState;
+  record: GameRecord;
   members: [player_id: string, member: { role: Role; name: string }][];
   touched: number;
 };
@@ -42,19 +43,23 @@ export class Games {
     const room = this.rooms.get(game_id);
     if (!room) return undefined;
     return {
-      state: room.state,
+      record: toRecord(room.state),
       members: [...room.members.entries()].map(([id, m]) => [id, { ...m }]),
       touched: room.touched,
     };
   }
 
-  restore(snapshot: RoomSnapshot): void {
-    this.rooms.set(snapshot.state.id, {
-      state: snapshot.state,
+  /** Restores a snapshot; returns false (and does nothing) if it's invalid or from an older format. */
+  restore(snapshot: RoomSnapshot): boolean {
+    const result = snapshot?.record ? fromRecord(snapshot.record) : undefined;
+    if (!result?.ok) return false;
+    this.rooms.set(result.state.id, {
+      state: result.state,
       members: new Map(snapshot.members.map(([id, m]) => [id, { ...m }])),
       conns: new Set(),
       touched: snapshot.touched,
     });
+    return true;
   }
 
   handle(conn: Conn, raw: string): void {
@@ -89,7 +94,7 @@ export class Games {
     if (!room) return;
     room.conns.delete(conn);
     room.touched = Date.now();
-    this.broadcast(room);
+    this.broadcastSeats(room);
   }
 
   /** Drops games nobody is connected to and that haven't been touched for a day. */
@@ -113,9 +118,11 @@ export class Games {
     let room = this.rooms.get(game_id);
     if (!room) {
       if (!msg.create) return send(conn, { type: 'not_found', game_id });
+      const { ruleset, size } = msg.create;
+      if (!isRuleset(ruleset)) return send(conn, { type: 'error', message: 'Unknown ruleset' });
       let state: GameState;
       try {
-        state = createHexGame({ id: game_id, size: msg.create.size });
+        state = createGame({ id: game_id, ruleset, size });
       } catch (e) {
         return send(conn, { type: 'error', message: (e as Error).message });
       }
@@ -139,7 +146,8 @@ export class Games {
     conn.data = { player_id, game_id };
     room.conns.add(conn);
     room.touched = Date.now();
-    this.broadcast(room);
+    this.sendState(room, conn);
+    this.broadcastSeats(room, conn);
   }
 
   private move(conn: Conn, msg: Extract<ClientMessage, { type: 'move' }>): void {
@@ -163,7 +171,10 @@ export class Games {
 
     room.state = result.state;
     room.touched = Date.now();
-    this.broadcast(room);
+    this.changed(room);
+    const n = room.state.moves.length - 1;
+    const out = JSON.stringify({ type: 'move', n, move: encodeMove(room.state.moves[n]!) } satisfies ServerMessage);
+    for (const c of room.conns) c.send(out);
   }
 
   private rematch(conn: Conn, msg: Extract<ClientMessage, { type: 'rematch' }>): void {
@@ -171,23 +182,23 @@ export class Games {
     if (!ctx) return;
     const { room, role } = ctx;
     if (role === 'spectator') return send(conn, { type: 'error', message: 'Spectators cannot start a rematch' });
-    if (!room.state.winner) return send(conn, { type: 'error', message: 'The game is still going' });
+    if (!room.state.outcome) return send(conn, { type: 'error', message: 'The game is still going' });
 
-    room.state = createHexGame({ id: room.state.id, size: room.state.board.size[0] });
+    room.state = createGame({ id: room.state.id, ruleset: room.state.ruleset, size: room.state.size });
     // Swap colours so the other player gets to move first.
     for (const member of room.members.values()) {
       if (member.role === 'player_1') member.role = 'player_2';
       else if (member.role === 'player_2') member.role = 'player_1';
     }
     room.touched = Date.now();
-    this.broadcast(room);
+    for (const c of room.conns) this.sendState(room, c);
   }
 
   private rename(conn: Conn, msg: Extract<ClientMessage, { type: 'rename' }>): void {
     const ctx = this.context(conn, msg.game_id);
     if (!ctx) return;
     ctx.member.name = cleanName(msg.name);
-    this.broadcast(ctx.room);
+    this.broadcastSeats(ctx.room);
   }
 
   /** Relays a player's hover to everyone else in the room. Ephemeral: not part of the game state. */
@@ -220,18 +231,28 @@ export class Games {
     return { room, member, role: member.role };
   }
 
-  private broadcast(room: Room): void {
+  /** Something worth persisting changed. */
+  private changed(room: Room): void {
     this.options.onChange?.(room.state.id);
+  }
+
+  private seats(room: Room): Seat[] {
     const online = new Set([...room.conns].map(c => c.data.player_id));
-    const seats: Seat[] = [...room.members.entries()].map(([id, m]) => ({
-      role: m.role,
-      name: m.name,
-      online: online.has(id),
-    }));
-    for (const conn of room.conns) {
-      const you = room.members.get(conn.data.player_id ?? '')?.role ?? 'spectator';
-      send(conn, { type: 'state', game: room.state, seats, you });
-    }
+    return [...room.members.entries()].map(([id, m]) => ({ role: m.role, name: m.name, online: online.has(id) }));
+  }
+
+  /** Full sync for one connection (its `you` differs per connection). */
+  private sendState(room: Room, conn: Conn): void {
+    this.changed(room);
+    const you = room.members.get(conn.data.player_id ?? '')?.role ?? 'spectator';
+    send(conn, { type: 'state', game: toRecord(room.state), seats: this.seats(room), you });
+  }
+
+  /** Presence/name update for everyone (except `skip`, who just got a full state). */
+  private broadcastSeats(room: Room, skip?: Conn): void {
+    this.changed(room);
+    const out = JSON.stringify({ type: 'seats', seats: this.seats(room) } satisfies ServerMessage);
+    for (const c of room.conns) if (c !== skip) c.send(out);
   }
 }
 

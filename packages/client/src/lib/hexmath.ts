@@ -31,21 +31,18 @@ export function boardBounds(cells: Coord[], top: BoardSpec['top'], padding: numb
   return { minX, minY, width: Math.max(...xs) + padding - minX, height: Math.max(...ys) + padding - minY };
 }
 
-export type EdgeSide = { from: Point; to: Point; edge: 'rows' | 'cols' };
+/** One outer side of the board: a line segment, plus the cell it belongs to and the off-board cell it faces. */
+export type EdgeSide = { from: Point; to: Point; cell: Coord; outside: Coord };
 
-/**
- * The outer sides of the board, as line segments. Each one is tagged with whether it closes
- * off the rows (top/bottom, r out of range) or the columns (left/right, q out of range).
- */
+/** The outer sides of the board, as line segments. Callers decide how to style each one. */
 export function boardEdges(spec: BoardSpec, cells: Coord[], radius = 1): EdgeSide[] {
-  const [, height] = spec.size;
   const sides: EdgeSide[] = [];
 
   for (const cell of cells) {
     const [cx, cy] = hexToPixel(cell, spec.top);
     for (const d of DIRECTIONS) {
-      const n = { q: cell.q + d.q, r: cell.r + d.r };
-      if (isOnBoard(spec, n)) continue;
+      const outside = { q: cell.q + d.q, r: cell.r + d.r };
+      if (isOnBoard(spec, outside)) continue;
 
       // The side facing neighbour direction d spans ±30° around the direction's angle.
       const [dx, dy] = hexToPixel(d, spec.top);
@@ -54,8 +51,7 @@ export function boardEdges(spec: BoardSpec, cells: Coord[], radius = 1): EdgeSid
         cx + radius * Math.cos(theta + offset),
         cy + radius * Math.sin(theta + offset),
       ];
-      const edge = n.r < 0 || n.r >= height ? 'rows' : 'cols';
-      sides.push({ from: corner(-Math.PI / 6), to: corner(Math.PI / 6), edge });
+      sides.push({ from: corner(-Math.PI / 6), to: corner(Math.PI / 6), cell, outside });
     }
   }
 

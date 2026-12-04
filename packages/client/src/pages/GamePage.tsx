@@ -1,11 +1,13 @@
-import { canSwap, DEFAULT_HEX_SIZE, MAX_NAME_LENGTH, type Player, randomGameId, type Seat } from '@hexaflex/engine';
+import { canSwap, MAX_NAME_LENGTH, type Player, randomGameId, type Seat } from '@hexaflex/engine';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router';
 import { Board } from '../components/Board.tsx';
 import { Logo } from '../components/Logo.tsx';
-import { SizePicker } from '../components/SizePicker.tsx';
-import { getPreferredSize, setName } from '../lib/identity.ts';
+import { RulesButton, RulesDialog } from '../components/RulesDialog.tsx';
+import { type Setup, SetupPicker } from '../components/SetupPicker.tsx';
+import { getPreferredRuleset, getPreferredSize, setName } from '../lib/identity.ts';
 import { playerCls, playerName } from '../lib/players.ts';
+import { describeOutcome, RULESET_UI } from '../lib/rulesets.tsx';
 import { TRANSPORT } from '../net/index.ts';
 import { useConnection } from '../state/connection.ts';
 
@@ -108,11 +110,15 @@ function ShareLink() {
 export function GamePage() {
   const { id = '' } = useParams();
   const location = useLocation();
-  const create = (location.state as { create?: { size: number } } | null)?.create;
+  const create = (location.state as { create?: Setup } | null)?.create;
   const { status, isHost, game, seats, you, hovers, notFound, error, join, leave, move, rematch, rename, hover } =
     useConnection();
   const navigate = useNavigate();
-  const [size, setSize] = useState(() => getPreferredSize(DEFAULT_HEX_SIZE));
+  const [setup, setSetup] = useState<Setup>(() => {
+    const ruleset = getPreferredRuleset();
+    return { ruleset, size: getPreferredSize(ruleset) };
+  });
+  const [showRules, setShowRules] = useState(false);
 
   useEffect(() => {
     join({ game_id: id, create });
@@ -127,12 +133,8 @@ export function GamePage() {
           <p className="card__title">
             No game called <b>{id}</b> yet.
           </p>
-          <SizePicker value={size} onChange={setSize} />
-          <button
-            className="button button--primary"
-            type="button"
-            onClick={() => join({ game_id: id, create: { size } })}
-          >
+          <SetupPicker value={setup} onChange={setSetup} sizeFor={getPreferredSize} />
+          <button className="button button--primary" type="button" onClick={() => join({ game_id: id, create: setup })}>
             Create it
           </button>
           <Link className="button" to="/">
@@ -158,7 +160,7 @@ export function GamePage() {
           <button
             className="button button--primary"
             type="button"
-            onClick={() => navigate(`/${randomGameId()}`, { state: { create: { size } } })}
+            onClick={() => navigate(`/${randomGameId()}`, { state: { create: setup } })}
           >
             Start a new game instead
           </button>
@@ -178,7 +180,9 @@ export function GamePage() {
   const seatOf = (p: Player) => seats.find(s => s.role === p);
   const spectators = seats.filter(s => s.role === 'spectator' && s.online).length;
   const waiting = !seatOf('player_2');
-  const myTurn = you !== 'spectator' && game.turn === you && !game.winner;
+  const myTurn = you !== 'spectator' && game.turn === you && !game.outcome;
+  const ui = RULESET_UI[game.ruleset];
+  const nameOf = (p: Player) => seatOf(p)?.name || playerName(p);
 
   const renameMe = (name: string) => {
     setName(name);
@@ -189,13 +193,10 @@ export function GamePage() {
     Object.entries(hovers).filter(([role]) => seatOf(role as Player)?.online)
   ) as typeof hovers;
 
+  const result = game.outcome ? describeOutcome(game.outcome, you, nameOf) : null;
   let status_text: string;
-  if (game.winner) {
-    const how = game.winning_chain ? 'connected' : 'won by resignation';
-    status_text =
-      game.winner === you
-        ? `You ${game.winning_chain ? 'connected' : 'won'}! 🎉`
-        : `${playerName(game.winner)} ${how}.`;
+  if (result) {
+    status_text = result.headline;
   } else if (you === 'spectator') {
     status_text = `${playerName(game.turn)} to move.`;
   } else {
@@ -204,6 +205,8 @@ export function GamePage() {
 
   return (
     <main className="game">
+      <RulesButton onClick={() => setShowRules(true)} />
+      <RulesDialog ruleset={game.ruleset} open={showRules} onClose={() => setShowRules(false)} />
       <header className="game__header">
         <Link to="/" className="game__home" aria-label="Home">
           <Logo small />
@@ -212,7 +215,7 @@ export function GamePage() {
           <PlayerChip
             player="player_1"
             seat={seatOf('player_1')}
-            active={!game.winner && game.turn === 'player_1'}
+            active={!game.outcome && game.turn === 'player_1'}
             isYou={you === 'player_1'}
             onRename={renameMe}
           />
@@ -220,11 +223,14 @@ export function GamePage() {
           <PlayerChip
             player="player_2"
             seat={seatOf('player_2')}
-            active={!game.winner && game.turn === 'player_2'}
+            active={!game.outcome && game.turn === 'player_2'}
             isYou={you === 'player_2'}
             onRename={renameMe}
           />
         </div>
+        <button type="button" className="game__ruleset" onClick={() => setShowRules(true)} title="How to play">
+          {ui.name} · {ui.sizeCaption(game.size).split(' · ')[0]}
+        </button>
       </header>
 
       <div className="game__board">
@@ -247,8 +253,9 @@ export function GamePage() {
         {waiting && you === 'player_1' ? (
           <ShareLink />
         ) : (
-          <p className={`status${game.winner ? ' status--big' : ''}`}>{status_text}</p>
+          <p className={`status${result ? ' status--big' : ''}`}>{status_text}</p>
         )}
+        {result && <p className="status__detail">{result.detail}</p>}
 
         <div className="actions">
           {canSwap(game, you) && (
@@ -256,17 +263,17 @@ export function GamePage() {
               className="button button--small"
               type="button"
               onClick={() => move({ kind: 'swap' })}
-              title={`Take over ${playerName('player_1')}'s first stone`}
+              title={ui.swapHint}
             >
               Swap
             </button>
           )}
-          {game.winner && you !== 'spectator' && (
+          {game.outcome && you !== 'spectator' && (
             <button className="button button--primary button--small" type="button" onClick={rematch}>
               Rematch
             </button>
           )}
-          {!game.winner && you !== 'spectator' && !waiting && game.moves.length > 0 && (
+          {!game.outcome && you !== 'spectator' && !waiting && game.moves.length > 0 && (
             <button
               className="button button--small button--quiet"
               type="button"

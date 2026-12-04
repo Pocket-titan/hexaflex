@@ -1,4 +1,4 @@
-import { type Conn, Games, isValidSuccessor, type RoomSnapshot, type ServerMessage } from '@hexaflex/engine';
+import { type Conn, Games, type RoomSnapshot, type Ruleset, type ServerMessage } from '@hexaflex/engine';
 import type { Status, Transport, TransportHandlers } from './transport.ts';
 
 /**
@@ -8,7 +8,7 @@ import type { Status, Transport, TransportHandlers } from './transport.ts';
  * browser that created the game is the **host**: it runs the same `Games` referee as the Bun server,
  * saves it to localStorage after every change (so a reload resumes the game), and answers the other
  * peers' protocol messages. Everyone else is a **guest** and talks only to the host. Guests check every
- * state with `isValidSuccessor`, so a doctored host is detected rather than trusted.
+ * state and move (in the store, via `fromRecord` / `applyWireMove`), so a doctored host is detected.
  *
  * Messages on the wire are the same JSON strings the WebSocket server uses:
  * - 'hello' (host -> guest): "I am the host"
@@ -44,14 +44,15 @@ export const localHostStore: HostStore = {
   load: game_id => {
     try {
       const raw = localStorage.getItem(`hexaflex:host:${game_id}`);
-      return raw ? (JSON.parse(raw) as RoomSnapshot) : undefined;
+      const snapshot = raw ? (JSON.parse(raw) as RoomSnapshot) : undefined;
+      return snapshot?.record ? snapshot : undefined; // ignore snapshots from before the record format
     } catch {
       return undefined;
     }
   },
   save: snapshot => {
     try {
-      localStorage.setItem(`hexaflex:host:${snapshot.state.id}`, JSON.stringify(snapshot));
+      localStorage.setItem(`hexaflex:host:${snapshot.record.id}`, JSON.stringify(snapshot));
       const cutoff = Date.now() - 14 * 24 * 60 * 60 * 1000;
       for (const key of Object.keys(localStorage)) {
         if (!key.startsWith('hexaflex:host:')) continue;
@@ -97,7 +98,7 @@ export function createP2PTransport({
   noHostTimeoutMs = NO_HOST_TIMEOUT_MS,
 }: {
   game_id: string;
-  create?: { size: number };
+  create?: { ruleset: Ruleset; size: number };
   handlers: TransportHandlers;
   joinRoom: JoinRoomFn;
   store?: HostStore;
@@ -168,7 +169,6 @@ export function createP2PTransport({
     isHost = false;
     let hostId: string | undefined;
     let lastJoin: string | undefined;
-    let lastState: ServerMessage | undefined;
     let noHostTimer: ReturnType<typeof setTimeout> | undefined;
 
     const armNoHostTimer = () => {
@@ -191,16 +191,8 @@ export function createP2PTransport({
     });
     s2c.onMessage((raw, { peerId }) => {
       if (peerId !== hostId) return;
-      const msg = JSON.parse(String(raw)) as ServerMessage;
-      if (msg.type === 'state') {
-        const prev = lastState?.type === 'state' ? lastState.game : undefined;
-        if (!isValidSuccessor(prev, msg.game)) {
-          handlers.onMessage({ type: 'error', message: 'The host sent an invalid game state. It was ignored.' });
-          return;
-        }
-        lastState = msg;
-      }
-      handlers.onMessage(msg);
+      // Validation of states and moves happens in the store, for every transport.
+      handlers.onMessage(JSON.parse(String(raw)) as ServerMessage);
     });
 
     deliver = raw => {
