@@ -145,3 +145,42 @@ export function replay(initial: GameState, moves: GameState['moves']): MoveResul
 
 export const canSwap = (state: GameState, player: Player | 'spectator'): boolean =>
   !state.winner && player === 'player_2' && state.turn === 'player_2' && state.moves.length === 1;
+
+const sortedKeys = (cells: { q: number; r: number }[] | null) => (cells ? cells.map(coordKey).sort() : null);
+const sortedStones = (stones: Record<string, Player>) => Object.entries(stones).sort(([a], [b]) => a.localeCompare(b));
+
+/**
+ * True if `state` is exactly what replaying its own move log produces. Peer-to-peer guests use this to
+ * reject a host that sends a doctored state (stones out of nowhere, a fake winner, and so on).
+ */
+export function verifyState(state: GameState): boolean {
+  let initial: GameState;
+  try {
+    initial = createHexGame({ id: state.id, size: state.board.size[0] });
+  } catch {
+    return false;
+  }
+  if (JSON.stringify(initial.board) !== JSON.stringify(state.board)) return false;
+
+  const result = replay(initial, state.moves);
+  if (!result.ok) return false;
+  const r = result.state;
+  return (
+    r.turn === state.turn &&
+    r.winner === state.winner &&
+    JSON.stringify(sortedStones(r.stones)) === JSON.stringify(sortedStones(state.stones)) &&
+    JSON.stringify(sortedKeys(r.winning_chain)) === JSON.stringify(sortedKeys(state.winning_chain))
+  );
+}
+
+/**
+ * True if `next` may follow `prev`: either it extends prev's move log (history can't be rewritten),
+ * or it's a fresh rematch after a finished game.
+ */
+export function isValidSuccessor(prev: GameState | undefined, next: GameState): boolean {
+  if (!verifyState(next)) return false;
+  if (!prev || prev.id !== next.id) return true;
+  if (next.moves.length === 0 && (prev.winner || prev.moves.length === 0)) return true;
+  if (next.moves.length < prev.moves.length) return false;
+  return prev.moves.every((m, i) => JSON.stringify(m) === JSON.stringify(next.moves[i]));
+}

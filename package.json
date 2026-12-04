@@ -8,9 +8,12 @@
     "packages/*"
   ],
   "scripts": {
-    "dev": "bun --filter '*' dev",
+    "dev": "bun --filter client dev",
+    "dev:server": "VITE_TRANSPORT=server bun --filter '*' dev",
     "build": "bun --filter client build",
+    "build:server": "VITE_TRANSPORT=server bun --filter client build",
     "start": "NODE_ENV=production bun packages/server/src/index.ts",
+    "preview": "bun --filter client preview",
     "test": "bun test",
     "typecheck": "bun --filter '*' typecheck",
     "check": "biome check .",

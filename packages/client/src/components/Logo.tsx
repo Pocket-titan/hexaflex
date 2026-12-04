@@ -3,7 +3,7 @@ export function Logo({ small = false }: { small?: boolean }) {
   return (
     <h1 className={`logo${small ? ' logo--small' : ''}`} aria-label="Hexaflex">
       <span aria-hidden>
-        HE<span className="logo__x logo__x--red">X</span>AFLE<span className="logo__x logo__x--blue">X</span>
+        HE<span className="logo__x logo__x--p1">X</span>AFLE<span className="logo__x logo__x--p2">X</span>
       </span>
     </h1>
   );

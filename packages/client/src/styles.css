@@ -1,28 +1,117 @@
 /* Visual style inspired by tix.tax: light, soft rounded tiles with a pressed-button bottom edge,
-   coral red vs. sky blue, white cards, chunky white logo. */
+   two muted player colours (purple vs. cyan here; tix uses coral vs. sky blue), white cards, chunky
+   white logo. Player colours are --p1 (player_1) and --p2 (player_2); change them here only. */
 
+/* Light theme (default). Every colour in this file comes from these tokens. */
 :root {
   --bg: #f4f4f4;
+  --surface: #fff; /* game page background */
+  --card: #fff;
   --text: #333;
   --muted: #8a8a8a;
-  --card: #fff;
+
+  --control: #e0e0e0; /* buttons, VS badge */
+  --control-hover: #e8e8e8;
+  --field: #eee; /* text inputs */
+  --quiet-hover: #e9e9e9;
 
   --tile: #e6e6e6;
   --tile-base: #c9c9c9;
-  --tile-hover: #ededed;
 
-  --red: #f46d6d;
-  --red-base: #c95656;
-  --red-soft: #f9b3b3;
-  --blue: #7fb8ea;
-  --blue-base: #5f93c2;
-  --blue-soft: #c0dcf5;
+  /* Player colours: muted, slightly dusty, same lightness relationship as tix's coral/sky. */
+  --p1: #9a7bd6; /* purple */
+  --p1-base: #7559b2;
+  --p1-soft: #d5c8ef;
+  --p2: #45b3bf; /* cyan */
+  --p2-base: #2f8b95;
+  --p2-soft: #b5e1e6;
+  --on-player: #fff; /* text on a player-coloured surface */
+  --danger: #c95656;
+  --warn-bg: #fff3cd;
+  --warn-text: #5c4b00;
+
+  --logo: #fff;
+  --logo-small: #d4d4d4;
+  --logo-shadow: rgba(0, 0, 0, 0.12);
+  --last-move: rgba(255, 255, 255, 0.85);
+  --glow: 0.14; /* strength of the coloured glow behind the home card */
 
   --shadow: 0 3px 0 rgba(0, 0, 0, 0.24);
+  --card-shadow: 0 6px 0 rgba(0, 0, 0, 0.12), 0 10px 30px rgba(0, 0, 0, 0.08);
+  --inset: inset 0 2px 0 rgba(0, 0, 0, 0.08);
   --radius: 8px;
   --font: system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
 
   color-scheme: light;
+}
+
+/* Dark theme: follows the device unless the user picked light, or applies when they picked dark.
+   The block is repeated because a media query can't share a rule with a plain selector. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #15151a;
+    --surface: #1b1b21;
+    --card: #24242c;
+    --text: #e7e7ee;
+    --muted: #9696a3;
+    --control: #33333d;
+    --control-hover: #3d3d48;
+    --field: #2d2d36;
+    --quiet-hover: #2d2d36;
+    --tile: #34343f;
+    --tile-base: #212128;
+    /* Slightly brighter player colours so stones pop on dark tiles; soft variants are dark tints. */
+    --p1: #ab8ee8;
+    --p1-base: #7c61c4;
+    --p1-soft: #4c4170;
+    --p2: #4fc5d1;
+    --p2-base: #2e8f99;
+    --p2-soft: #2b585e;
+    --danger: #d06464;
+    --warn-bg: #4a3f17;
+    --warn-text: #f3e3a6;
+    --logo: #f2f2f7;
+    --logo-small: #4a4a57;
+    --logo-shadow: rgba(0, 0, 0, 0.55);
+    --last-move: rgba(255, 255, 255, 0.9);
+    --glow: 0.1;
+    --shadow: 0 3px 0 rgba(0, 0, 0, 0.5);
+    --card-shadow: 0 6px 0 rgba(0, 0, 0, 0.35), 0 10px 30px rgba(0, 0, 0, 0.35);
+    --inset: inset 0 2px 0 rgba(0, 0, 0, 0.3);
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #15151a;
+  --surface: #1b1b21;
+  --card: #24242c;
+  --text: #e7e7ee;
+  --muted: #9696a3;
+  --control: #33333d;
+  --control-hover: #3d3d48;
+  --field: #2d2d36;
+  --quiet-hover: #2d2d36;
+  --tile: #34343f;
+  --tile-base: #212128;
+  /* Slightly brighter player colours so stones pop on dark tiles; soft variants are dark tints. */
+  --p1: #ab8ee8;
+  --p1-base: #7c61c4;
+  --p1-soft: #4c4170;
+  --p2: #4fc5d1;
+  --p2-base: #2e8f99;
+  --p2-soft: #2b585e;
+  --danger: #d06464;
+  --warn-bg: #4a3f17;
+  --warn-text: #f3e3a6;
+  --logo: #f2f2f7;
+  --logo-small: #4a4a57;
+  --logo-shadow: rgba(0, 0, 0, 0.55);
+  --last-move: rgba(255, 255, 255, 0.9);
+  --glow: 0.1;
+  --shadow: 0 3px 0 rgba(0, 0, 0, 0.5);
+  --card-shadow: 0 6px 0 rgba(0, 0, 0, 0.35), 0 10px 30px rgba(0, 0, 0, 0.35);
+  --inset: inset 0 2px 0 rgba(0, 0, 0, 0.3);
+  color-scheme: dark;
 }
 
 * {
@@ -43,11 +132,11 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
-.red {
-  color: var(--red);
+.p1 {
+  color: var(--p1);
 }
-.blue {
-  color: var(--blue);
+.p2 {
+  color: var(--p2);
 }
 
 /* ---------- logo ---------- */
@@ -57,23 +146,23 @@ body {
   font-size: clamp(48px, 12vw, 104px);
   font-weight: 900;
   letter-spacing: 0.04em;
-  color: #fff;
+  color: var(--logo);
   text-shadow:
-    0 4px 0 rgba(0, 0, 0, 0.12),
-    0 6px 14px rgba(0, 0, 0, 0.12);
+    0 4px 0 var(--logo-shadow),
+    0 6px 14px var(--logo-shadow);
   line-height: 1;
   user-select: none;
 }
 .logo--small {
   font-size: 28px;
-  color: #d4d4d4;
-  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.1);
+  color: var(--logo-small);
+  text-shadow: 0 2px 0 var(--logo-shadow);
 }
-.logo__x--red {
-  color: var(--red);
+.logo__x--p1 {
+  color: var(--p1);
 }
-.logo__x--blue {
-  color: var(--blue);
+.logo__x--p2 {
+  color: var(--p2);
 }
 
 /* ---------- controls ---------- */
@@ -86,9 +175,7 @@ body {
   padding: 20px;
   background: var(--card);
   border-radius: 12px;
-  box-shadow:
-    0 6px 0 rgba(0, 0, 0, 0.12),
-    0 10px 30px rgba(0, 0, 0, 0.08);
+  box-shadow: var(--card-shadow);
 }
 .card__title {
   margin: 0;
@@ -102,16 +189,16 @@ body {
   font-size: 18px;
   text-align: center;
   color: var(--text);
-  background: #eee;
+  background: var(--field);
   border: none;
   border-radius: var(--radius);
-  box-shadow: inset 0 2px 0 rgba(0, 0, 0, 0.08);
+  box-shadow: var(--inset);
   outline: none;
 }
 .input:focus-visible {
   box-shadow:
-    inset 0 2px 0 rgba(0, 0, 0, 0.08),
-    0 0 0 3px var(--blue-soft);
+    var(--inset),
+    0 0 0 3px var(--p2-soft);
 }
 .input--small {
   font-size: 14px;
@@ -128,7 +215,7 @@ body {
   font-size: 18px;
   color: var(--text);
   text-decoration: none;
-  background: #e0e0e0;
+  background: var(--control);
   border: none;
   border-radius: var(--radius);
   box-shadow: var(--shadow);
@@ -139,23 +226,23 @@ body {
     background 120ms;
 }
 .button:hover {
-  background: #e8e8e8;
+  background: var(--control-hover);
 }
 .button:active {
   transform: translateY(3px);
-  box-shadow: 0 0 0 rgba(0, 0, 0, 0.24);
+  box-shadow: none;
 }
 .button:focus-visible {
-  outline: 3px solid var(--blue-soft);
+  outline: 3px solid var(--p2-soft);
   outline-offset: 2px;
 }
 .button--primary {
-  color: #fff;
-  background: var(--red);
-  box-shadow: 0 3px 0 var(--red-base);
+  color: var(--on-player);
+  background: var(--p1);
+  box-shadow: 0 3px 0 var(--p1-base);
 }
 .button--primary:hover {
-  background: #f67f7f;
+  background: color-mix(in srgb, var(--p1) 88%, white);
 }
 .button--small {
   font-size: 15px;
@@ -167,7 +254,7 @@ body {
   color: var(--muted);
 }
 .button--quiet:hover {
-  background: #e9e9e9;
+  background: var(--quiet-hover);
 }
 
 .segmented {
@@ -187,9 +274,9 @@ body {
   cursor: pointer;
 }
 .segmented button.is-active {
-  color: #fff;
-  background: var(--blue);
-  box-shadow: 0 2px 0 var(--blue-base);
+  color: var(--on-player);
+  background: var(--p2);
+  box-shadow: 0 2px 0 var(--p2-base);
 }
 
 .hint {
@@ -207,6 +294,44 @@ body {
   margin: 0 0 8px;
 }
 
+/* ---------- theme toggle ---------- */
+
+.theme-toggle {
+  position: fixed;
+  top: 10px;
+  right: 12px;
+  z-index: 10;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  color: var(--muted);
+  background: var(--card);
+  border: none;
+  border-radius: 50%;
+  box-shadow: var(--shadow);
+  cursor: pointer;
+  transition:
+    transform 80ms,
+    color 120ms;
+}
+.theme-toggle:hover {
+  color: var(--text);
+}
+.theme-toggle:active {
+  transform: translateY(2px);
+  box-shadow: none;
+}
+.theme-toggle:focus-visible {
+  outline: 3px solid var(--p2-soft);
+  outline-offset: 2px;
+}
+.theme-toggle svg {
+  width: 20px;
+  height: 20px;
+}
+
 /* ---------- pages ---------- */
 
 .home {
@@ -218,8 +343,17 @@ body {
   gap: 28px;
   padding: 24px 16px;
   background:
-    radial-gradient(circle at 15% 20%, rgba(244, 109, 109, 0.12), transparent 40%),
-    radial-gradient(circle at 85% 80%, rgba(127, 184, 234, 0.16), transparent 40%), var(--bg);
+    radial-gradient(
+      circle at 15% 20%,
+      color-mix(in srgb, var(--p1) calc(var(--glow) * 100%), transparent),
+      transparent 40%
+    ),
+    radial-gradient(
+      circle at 85% 80%,
+      color-mix(in srgb, var(--p2) calc(var(--glow) * 100%), transparent),
+      transparent 40%
+    ),
+    var(--bg);
 }
 
 .loading {
@@ -233,7 +367,7 @@ body {
   height: 100%;
   display: grid;
   grid-template-rows: auto minmax(0, 1fr) auto;
-  background: #fff;
+  background: var(--surface);
 }
 .game__header {
   display: flex;
@@ -266,7 +400,7 @@ body {
   z-index: 1;
   padding: 8px 10px;
   font-size: 24px;
-  background: #e0e0e0;
+  background: var(--control);
   border-radius: 6px;
   box-shadow: var(--shadow);
 }
@@ -278,25 +412,54 @@ body {
   width: clamp(110px, 32vw, 180px);
   padding: 8px 12px;
   font-size: 16px;
-  color: #fff;
+  color: var(--on-player);
+  text-shadow: 0 1px 1px rgba(0, 0, 0, 0.18); /* keeps white names legible on the lighter cyan */
   opacity: 0.55;
   transition: opacity 150ms;
 }
 .chip.is-active {
   opacity: 1;
 }
-.chip--red {
+/* In dark mode, translucency turns the inactive chip muddy: mix only its background toward the page
+   and keep the name crisp. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .chip:not(.is-active) {
+    opacity: 1;
+    color: rgba(255, 255, 255, 0.82);
+  }
+  :root:not([data-theme="light"]) .chip--p1:not(.is-active) {
+    background: color-mix(in srgb, var(--p1) 42%, var(--surface));
+    box-shadow: 0 3px 0 color-mix(in srgb, var(--p1-base) 42%, var(--surface));
+  }
+  :root:not([data-theme="light"]) .chip--p2:not(.is-active) {
+    background: color-mix(in srgb, var(--p2) 42%, var(--surface));
+    box-shadow: 0 3px 0 color-mix(in srgb, var(--p2-base) 42%, var(--surface));
+  }
+}
+:root[data-theme="dark"] .chip:not(.is-active) {
+  opacity: 1;
+  color: rgba(255, 255, 255, 0.82);
+}
+:root[data-theme="dark"] .chip--p1:not(.is-active) {
+  background: color-mix(in srgb, var(--p1) 42%, var(--surface));
+  box-shadow: 0 3px 0 color-mix(in srgb, var(--p1-base) 42%, var(--surface));
+}
+:root[data-theme="dark"] .chip--p2:not(.is-active) {
+  background: color-mix(in srgb, var(--p2) 42%, var(--surface));
+  box-shadow: 0 3px 0 color-mix(in srgb, var(--p2-base) 42%, var(--surface));
+}
+.chip--p1 {
   justify-content: flex-end;
-  background: var(--red);
+  background: var(--p1);
   border-radius: 6px 0 0 6px;
-  box-shadow: 0 3px 0 var(--red-base);
+  box-shadow: 0 3px 0 var(--p1-base);
 }
-.chip--blue {
-  background: var(--blue);
+.chip--p2 {
+  background: var(--p2);
   border-radius: 0 6px 6px 0;
-  box-shadow: 0 3px 0 var(--blue-base);
+  box-shadow: 0 3px 0 var(--p2-base);
 }
-.chip--blue .chip__you {
+.chip--p2 .chip__you {
   order: 3;
 }
 .chip.is-empty {
@@ -306,6 +469,33 @@ body {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.chip__name--editable {
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: none;
+  border-bottom: 1px dashed rgba(255, 255, 255, 0.6);
+  cursor: text;
+}
+.chip__name--editable:hover {
+  border-bottom-style: solid;
+}
+.chip__input {
+  min-width: 0;
+  width: 100%;
+  padding: 0 4px;
+  font: inherit;
+  color: #333; /* the field is always light, in both themes */
+  text-shadow: none;
+  background: rgba(255, 255, 255, 0.92);
+  border: none;
+  border-radius: 4px;
+  outline: none;
+}
+.chip--p1 .chip__input {
+  text-align: right;
 }
 .chip__you {
   padding: 1px 6px;
@@ -323,7 +513,7 @@ body {
   background: rgba(0, 0, 0, 0.25);
 }
 .dot--online {
-  background: #fff;
+  background: var(--on-player);
 }
 
 .status {
@@ -362,11 +552,12 @@ body {
   border-radius: 6px;
 }
 .banner--warn {
-  background: #fff3cd;
+  color: var(--warn-text);
+  background: var(--warn-bg);
 }
 .banner--error {
-  color: #fff;
-  background: var(--red-base);
+  color: var(--on-player);
+  background: var(--danger);
 }
 
 /* ---------- board ---------- */
@@ -383,11 +574,11 @@ body {
   stroke-width: 0.26;
   stroke-linecap: round;
 }
-.edge--red {
-  stroke: var(--red);
+.edge--p1 {
+  stroke: var(--p1);
 }
-.edge--blue {
-  stroke: var(--blue);
+.edge--p2 {
+  stroke: var(--p2);
 }
 
 .labels text {
@@ -406,29 +597,35 @@ body {
 .cell--playable {
   cursor: pointer;
 }
-.cell--red .cell__top {
-  fill: var(--red);
+.cell--p1 .cell__top {
+  fill: var(--p1);
 }
-.cell--red .cell__base {
-  fill: var(--red-base);
+.cell--p1 .cell__base {
+  fill: var(--p1-base);
 }
-.cell--blue .cell__top {
-  fill: var(--blue);
+.cell--p2 .cell__top {
+  fill: var(--p2);
 }
-.cell--blue .cell__base {
-  fill: var(--blue-base);
+.cell--p2 .cell__base {
+  fill: var(--p2-base);
 }
-.cell--ghost-red .cell__top {
-  fill: var(--red-soft);
+.cell--ghost-p1 .cell__top {
+  fill: var(--p1-soft);
 }
-.cell--ghost-blue .cell__top {
-  fill: var(--blue-soft);
+.cell--ghost-p2 .cell__top {
+  fill: var(--p2-soft);
+}
+.cell--peek-p1 .cell__top {
+  fill: color-mix(in srgb, var(--p1) 28%, var(--tile));
+}
+.cell--peek-p2 .cell__top {
+  fill: color-mix(in srgb, var(--p2) 28%, var(--tile));
 }
 .cell--dimmed {
   opacity: 0.4;
 }
 .cell__last {
-  fill: rgba(255, 255, 255, 0.85);
+  fill: var(--last-move);
   pointer-events: none;
 }
 

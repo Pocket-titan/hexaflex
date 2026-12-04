@@ -45,15 +45,15 @@ export function Home() {
         {showRules && (
           <div className="rules">
             <p>
-              <b className="red">Red</b> connects top and bottom. <b className="blue">Blue</b> connects left and right.
+              <b className="p1">Purple</b> connects top and bottom. <b className="p2">Cyan</b> connects left and right.
             </p>
             <p>
               Take turns placing a stone on any empty hex. The first to connect their two sides wins. Hex never ends in
               a draw.
             </p>
             <p>
-              Moving first is a big advantage, so after Red's first stone, Blue may <b>swap</b> and take that stone over
-              instead.
+              Moving first is a big advantage, so after Purple's first stone, Cyan may <b>swap</b> and take that stone
+              over instead.
             </p>
           </div>
         )}

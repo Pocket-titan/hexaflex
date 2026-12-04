@@ -4,7 +4,15 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="description" content="Play Hex online with a friend. Connect your two sides of the board before they do." />
-    <meta name="theme-color" content="#f46d6d" />
+    <meta name="theme-color" content="#9a7bd6" />
+    <meta name="color-scheme" content="light dark" />
+    <script>
+      // Apply a saved theme choice before first paint (see src/lib/theme.ts).
+      try {
+        const t = localStorage.getItem('hexaflex:theme');
+        if (t === 'light' || t === 'dark') document.documentElement.setAttribute('data-theme', t);
+      } catch {}
+    </script>
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <title>Hexaflex</title>
   </head>

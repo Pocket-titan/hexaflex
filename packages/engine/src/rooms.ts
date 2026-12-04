@@ -1,16 +1,14 @@
-import {
-  applyMove,
-  type ClientMessage,
-  createHexGame,
-  GAME_ID_PATTERN,
-  type GameState,
-  MAX_NAME_LENGTH,
-  type Role,
-  type Seat,
-  type ServerMessage,
-} from '@hexaflex/engine';
+import { isOnBoard } from './board.ts';
+import { applyMove, createHexGame } from './hex.ts';
+import { type ClientMessage, GAME_ID_PATTERN, MAX_NAME_LENGTH, type Seat, type ServerMessage } from './protocol.ts';
+import type { GameState, Role } from './types.ts';
 
-/** Anything we can send a string to. Bun's ServerWebSocket satisfies this, and so does a test fake. */
+/**
+ * The game referee: an in-memory registry of rooms that turns ClientMessages into ServerMessages.
+ * It runs on the Bun server, and in the host's browser for peer-to-peer games.
+ */
+
+/** Anything we can send a string to: a Bun ServerWebSocket, a WebRTC peer, a local loopback, a test fake. */
 export type Conn = { send(data: string): unknown; data: ConnData };
 export type ConnData = { player_id?: string; game_id?: string };
 
@@ -22,13 +20,42 @@ type Room = {
   touched: number;
 };
 
+/** A room minus its live connections, for persisting a hosted game (e.g. to localStorage). */
+export type RoomSnapshot = {
+  state: GameState;
+  members: [player_id: string, member: { role: Role; name: string }][];
+  touched: number;
+};
+
 const GAME_TTL_MS = 24 * 60 * 60 * 1000;
 
 const cleanName = (name: unknown): string => (typeof name === 'string' ? name.trim().slice(0, MAX_NAME_LENGTH) : '');
 
-/** In-memory game registry. All state is lost on restart. */
+/** In-memory game registry. State is lost when the process ends unless you persist snapshots. */
 export class Games {
   private rooms = new Map<string, Room>();
+
+  /** `onChange` fires after every state or seat change, e.g. to persist a snapshot. */
+  constructor(private readonly options: { onChange?: (game_id: string) => void } = {}) {}
+
+  snapshot(game_id: string): RoomSnapshot | undefined {
+    const room = this.rooms.get(game_id);
+    if (!room) return undefined;
+    return {
+      state: room.state,
+      members: [...room.members.entries()].map(([id, m]) => [id, { ...m }]),
+      touched: room.touched,
+    };
+  }
+
+  restore(snapshot: RoomSnapshot): void {
+    this.rooms.set(snapshot.state.id, {
+      state: snapshot.state,
+      members: new Map(snapshot.members.map(([id, m]) => [id, { ...m }])),
+      conns: new Set(),
+      touched: snapshot.touched,
+    });
+  }
 
   handle(conn: Conn, raw: string): void {
     let msg: ClientMessage;
@@ -50,6 +77,8 @@ export class Games {
         return this.rematch(conn, msg);
       case 'rename':
         return this.rename(conn, msg);
+      case 'hover':
+        return this.hover(conn, msg);
       default:
         return send(conn, { type: 'error', message: 'Unknown message type' });
     }
@@ -161,6 +190,26 @@ export class Games {
     this.broadcast(ctx.room);
   }
 
+  /** Relays a player's hover to everyone else in the room. Ephemeral: not part of the game state. */
+  private hover(conn: Conn, msg: Extract<ClientMessage, { type: 'hover' }>): void {
+    const ctx = this.context(conn, msg.game_id);
+    if (!ctx || ctx.role === 'spectator') return;
+    const { cell } = msg;
+    const valid =
+      cell === null ||
+      (typeof cell === 'object' &&
+        Number.isInteger(cell?.q) &&
+        Number.isInteger(cell?.r) &&
+        isOnBoard(ctx.room.state.board, cell));
+    if (!valid) return;
+    const out = JSON.stringify({
+      type: 'hover',
+      role: ctx.role,
+      cell: cell && { q: cell.q, r: cell.r },
+    } satisfies ServerMessage);
+    for (const other of ctx.room.conns) if (other !== conn) other.send(out);
+  }
+
   private context(conn: Conn, game_id: string) {
     const room = this.rooms.get(game_id);
     const member = conn.data.player_id ? room?.members.get(conn.data.player_id) : undefined;
@@ -172,6 +221,7 @@ export class Games {
   }
 
   private broadcast(room: Room): void {
+    this.options.onChange?.(room.state.id);
     const online = new Set([...room.conns].map(c => c.data.player_id));
     const seats: Seat[] = [...room.members.entries()].map(([id, m]) => ({
       role: m.role,

@@ -1,23 +1,75 @@
-import { canSwap, DEFAULT_HEX_SIZE, type Player, type Seat } from '@hexaflex/engine';
-import { useEffect, useState } from 'react';
-import { Link, useLocation, useParams } from 'react-router';
+import { canSwap, DEFAULT_HEX_SIZE, MAX_NAME_LENGTH, type Player, randomGameId, type Seat } from '@hexaflex/engine';
+import { useEffect, useRef, useState } from 'react';
+import { Link, useLocation, useNavigate, useParams } from 'react-router';
 import { Board } from '../components/Board.tsx';
 import { Logo } from '../components/Logo.tsx';
 import { SizePicker } from '../components/SizePicker.tsx';
-import { getName, getPreferredSize, setName } from '../lib/identity.ts';
+import { getPreferredSize, setName } from '../lib/identity.ts';
+import { playerCls, playerName } from '../lib/players.ts';
+import { TRANSPORT } from '../net/index.ts';
 import { useConnection } from '../state/connection.ts';
 
-const colorName = (p: Player) => (p === 'player_1' ? 'Red' : 'Blue');
+function PlayerChip({
+  player,
+  seat,
+  active,
+  isYou,
+  onRename,
+}: {
+  player: Player;
+  seat?: Seat;
+  active: boolean;
+  isYou: boolean;
+  onRename: (name: string) => void;
+}) {
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState('');
+  const finished = useRef(false);
+  const label = seat ? seat.name || playerName(player) : 'Waiting…';
 
-function PlayerChip({ player, seat, active, isYou }: { player: Player; seat?: Seat; active: boolean; isYou: boolean }) {
-  const color = player === 'player_1' ? 'red' : 'blue';
-  const label = seat ? seat.name || colorName(player) : 'Waiting…';
+  const start = () => {
+    finished.current = false;
+    setDraft(seat?.name ?? '');
+    setEditing(true);
+  };
+  // Enter and blur both submit; Escape cancels. The ref stops Enter + the following blur double-submitting.
+  const finish = (save: boolean) => {
+    if (finished.current) return;
+    finished.current = true;
+    setEditing(false);
+    const name = draft.trim();
+    if (save && name !== (seat?.name ?? '')) onRename(name);
+  };
+
   return (
-    <div className={`chip chip--${color}${active ? ' is-active' : ''}${seat ? '' : ' is-empty'}`}>
+    <div className={`chip chip--${playerCls(player)}${active ? ' is-active' : ''}${seat ? '' : ' is-empty'}`}>
       {seat && (
         <span className={`dot${seat.online ? ' dot--online' : ''}`} title={seat.online ? 'Online' : 'Offline'} />
       )}
-      <span className="chip__name">{label}</span>
+      {editing ? (
+        <input
+          className="chip__input"
+          // biome-ignore lint/a11y/noAutofocus: the user just clicked their name to edit it
+          autoFocus
+          maxLength={MAX_NAME_LENGTH}
+          value={draft}
+          placeholder={playerName(player)}
+          aria-label="Your name"
+          onFocus={e => e.target.select()}
+          onChange={e => setDraft(e.target.value)}
+          onBlur={() => finish(true)}
+          onKeyDown={e => {
+            if (e.key === 'Enter') finish(true);
+            if (e.key === 'Escape') finish(false);
+          }}
+        />
+      ) : isYou && seat ? (
+        <button type="button" className="chip__name chip__name--editable" onClick={start} title="Change your name">
+          {label}
+        </button>
+      ) : (
+        <span className="chip__name">{label}</span>
+      )}
       {isYou && <span className="chip__you">you</span>}
     </div>
   );
@@ -57,7 +109,9 @@ export function GamePage() {
   const { id = '' } = useParams();
   const location = useLocation();
   const create = (location.state as { create?: { size: number } } | null)?.create;
-  const { status, game, seats, you, notFound, error, join, leave, move, rematch, rename } = useConnection();
+  const { status, isHost, game, seats, you, hovers, notFound, error, join, leave, move, rematch, rename, hover } =
+    useConnection();
+  const navigate = useNavigate();
   const [size, setSize] = useState(() => getPreferredSize(DEFAULT_HEX_SIZE));
 
   useEffect(() => {
@@ -89,8 +143,36 @@ export function GamePage() {
     );
   }
 
+  if (!game && status === 'no_host') {
+    return (
+      <main className="home">
+        <Logo />
+        <div className="card">
+          <p className="card__title">
+            Nobody is hosting <b>{id}</b> right now.
+          </p>
+          <p className="hint">
+            Games live in the browser of whoever created them. Ask them to open the link. This page connects as soon as
+            they do.
+          </p>
+          <button
+            className="button button--primary"
+            type="button"
+            onClick={() => navigate(`/${randomGameId()}`, { state: { create: { size } } })}
+          >
+            Start a new game instead
+          </button>
+          <Link className="button" to="/">
+            Back home
+          </Link>
+        </div>
+      </main>
+    );
+  }
+
   if (!game) {
-    return <main className="loading">{status === 'closed' ? 'Connecting to server…' : 'Loading…'}</main>;
+    const what = TRANSPORT === 'p2p' ? 'Looking for the game’s host…' : 'Connecting to the server…';
+    return <main className="loading">{status === 'open' ? 'Loading…' : what}</main>;
   }
 
   const seatOf = (p: Player) => seats.find(s => s.role === p);
@@ -98,15 +180,26 @@ export function GamePage() {
   const waiting = !seatOf('player_2');
   const myTurn = you !== 'spectator' && game.turn === you && !game.winner;
 
+  const renameMe = (name: string) => {
+    setName(name);
+    rename(name);
+  };
+  // Only show a player's hover while they're online.
+  const peeks = Object.fromEntries(
+    Object.entries(hovers).filter(([role]) => seatOf(role as Player)?.online)
+  ) as typeof hovers;
+
   let status_text: string;
   if (game.winner) {
     const how = game.winning_chain ? 'connected' : 'won by resignation';
     status_text =
-      game.winner === you ? `You ${game.winning_chain ? 'connected' : 'won'}! 🎉` : `${colorName(game.winner)} ${how}.`;
+      game.winner === you
+        ? `You ${game.winning_chain ? 'connected' : 'won'}! 🎉`
+        : `${playerName(game.winner)} ${how}.`;
   } else if (you === 'spectator') {
-    status_text = `${colorName(game.turn)} to move.`;
+    status_text = `${playerName(game.turn)} to move.`;
   } else {
-    status_text = myTurn ? 'Your turn.' : `Waiting for ${colorName(game.turn)}…`;
+    status_text = myTurn ? 'Your turn.' : `Waiting for ${playerName(game.turn)}…`;
   }
 
   return (
@@ -121,6 +214,7 @@ export function GamePage() {
             seat={seatOf('player_1')}
             active={!game.winner && game.turn === 'player_1'}
             isYou={you === 'player_1'}
+            onRename={renameMe}
           />
           <span className="versus__vs">VS</span>
           <PlayerChip
@@ -128,16 +222,27 @@ export function GamePage() {
             seat={seatOf('player_2')}
             active={!game.winner && game.turn === 'player_2'}
             isYou={you === 'player_2'}
+            onRename={renameMe}
           />
         </div>
       </header>
 
       <div className="game__board">
-        <Board game={game} you={you} onPlace={({ q, r }) => move({ kind: 'place', q, r })} />
+        <Board
+          game={game}
+          you={you}
+          peeks={peeks}
+          onPlace={({ q, r }) => move({ kind: 'place', q, r })}
+          onHover={hover}
+        />
       </div>
 
       <footer className="game__footer">
-        {status !== 'open' && <div className="banner banner--warn">Reconnecting…</div>}
+        {status !== 'open' && (
+          <div className="banner banner--warn">
+            {TRANSPORT === 'p2p' ? 'The host is offline. Waiting for them to come back…' : 'Reconnecting…'}
+          </div>
+        )}
         {error && <div className="banner banner--error">{error}</div>}
         {waiting && you === 'player_1' ? (
           <ShareLink />
@@ -151,7 +256,7 @@ export function GamePage() {
               className="button button--small"
               type="button"
               onClick={() => move({ kind: 'swap' })}
-              title="Take over Red's first stone"
+              title={`Take over ${playerName('player_1')}'s first stone`}
             >
               Swap
             </button>
@@ -170,23 +275,13 @@ export function GamePage() {
               Resign
             </button>
           )}
-          {you !== 'spectator' && (
-            <button
-              className="button button--small button--quiet"
-              type="button"
-              onClick={() => {
-                const name = prompt('Your name', getName())?.trim();
-                if (name !== undefined) {
-                  setName(name);
-                  rename(name);
-                }
-              }}
-            >
-              Rename
-            </button>
-          )}
         </div>
         {spectators > 0 && <p className="hint">{spectators === 1 ? '1 spectator' : `${spectators} spectators`}</p>}
+        {isHost && (
+          <p className="hint" title="Peer-to-peer: there is no game server">
+            Your browser is hosting this game. Keep this tab open so others can play.
+          </p>
+        )}
       </footer>
     </main>
   );

@@ -1,6 +1,6 @@
 import { existsSync } from 'node:fs';
 import { join, normalize, resolve, sep } from 'node:path';
-import { type ConnData, Games } from './games.ts';
+import { type ConnData, Games } from '@hexaflex/engine';
 
 export function startServer({ port, staticDir }: { port: number; staticDir?: string }) {
   const games = new Games();

@@ -1,11 +1,10 @@
 import { boardCells, type Coord, coordKey, type GameState, type Player, type Role } from '@hexaflex/engine';
 import { useMemo, useState } from 'react';
 import { boardBounds, boardEdges, hexPoints, hexToPixel } from '../lib/hexmath.ts';
+import { playerCls } from '../lib/players.ts';
 
 const TILE = 0.9; // tile radius relative to cell radius; the rest is the gap between tiles
 const DEPTH = 0.1; // height of the tile's "pressed button" bottom edge
-
-const colorClass = (p: Player) => (p === 'player_1' ? 'red' : 'blue');
 
 function lastPlaced(game: GameState): string | undefined {
   const last = game.moves.at(-1);
@@ -17,9 +16,28 @@ function lastPlaced(game: GameState): string | undefined {
   return undefined;
 }
 
-export function Board({ game, you, onPlace }: { game: GameState; you: Role; onPlace: (cell: Coord) => void }) {
+export function Board({
+  game,
+  you,
+  peeks = {},
+  onPlace,
+  onHover,
+}: {
+  game: GameState;
+  you: Role;
+  /** Other players' pointer positions, drawn as faint previews in their colour. */
+  peeks?: Partial<Record<Player, Coord>>;
+  onPlace: (cell: Coord) => void;
+  /** Our pointer moved to an empty cell, or off the board / onto a stone (null). */
+  onHover?: (cell: Coord | null) => void;
+}) {
   const { board } = game;
-  const [hover, setHover] = useState<string>();
+  const [hover, setHoverState] = useState<string>();
+  const setHover = (key: string | undefined, cell: Coord | null) => {
+    if (key === hover) return;
+    setHoverState(key);
+    onHover?.(cell);
+  };
 
   const { cells, edges, bounds, labels } = useMemo(() => {
     const cells = boardCells(board);
@@ -38,6 +56,10 @@ export function Board({ game, you, onPlace }: { game: GameState; you: Role; onPl
   const chain = useMemo(() => new Set(game.winning_chain?.map(coordKey)), [game.winning_chain]);
   const last = lastPlaced(game);
   const tile = hexPoints(board.top, TILE);
+  const peekAt = new Map<string, Player>();
+  for (const [player, cell] of Object.entries(peeks) as [Player, Coord | undefined][]) {
+    if (cell && player !== you && !game.winner) peekAt.set(coordKey(cell), player);
+  }
 
   return (
     <svg
@@ -45,13 +67,13 @@ export function Board({ game, you, onPlace }: { game: GameState; you: Role; onPl
       viewBox={`${bounds.minX} ${bounds.minY} ${bounds.width} ${bounds.height}`}
       role="img"
       aria-label={`Hex board, ${board.size[0]} by ${board.size[1]}`}
-      onPointerLeave={() => setHover(undefined)}
+      onPointerLeave={() => setHover(undefined, null)}
     >
       <g className="edges">
         {edges.map((e, i) => (
           <line
             key={i}
-            className={`edge edge--${e.edge === 'rows' ? 'red' : 'blue'}`}
+            className={`edge edge--${e.edge === 'rows' ? 'p1' : 'p2'}`}
             x1={e.from[0]}
             y1={e.from[1]}
             x2={e.to[0]}
@@ -73,11 +95,14 @@ export function Board({ game, you, onPlace }: { game: GameState; you: Role; onPl
         const owner = game.stones[key];
         const [x, y] = hexToPixel(cell, board.top);
         const playable = myTurn && !owner;
+        const peeker = peekAt.get(key);
         const state = owner
-          ? colorClass(owner)
+          ? playerCls(owner)
           : playable && hover === key
-            ? `ghost-${colorClass(you as Player)}`
-            : 'empty';
+            ? `ghost-${playerCls(you as Player)}`
+            : peeker
+              ? `peek-${playerCls(peeker)}`
+              : 'empty';
         const dimmed = game.winner && chain.size > 0 && owner && !chain.has(key);
 
         return (
@@ -86,7 +111,7 @@ export function Board({ game, you, onPlace }: { game: GameState; you: Role; onPl
             key={key}
             className={`cell cell--${state}${playable ? ' cell--playable' : ''}${dimmed ? ' cell--dimmed' : ''}`}
             transform={`translate(${x} ${y})`}
-            onPointerEnter={() => setHover(key)}
+            onPointerEnter={() => setHover(key, owner ? null : cell)}
             onClick={playable ? () => onPlace(cell) : undefined}
           >
             <polygon className="cell__base" points={tile} transform={`translate(0 ${DEPTH})`} />

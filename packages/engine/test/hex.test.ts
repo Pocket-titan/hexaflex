@@ -138,3 +138,13 @@ test('replay reproduces the state from the move log', () => {
   const result = replay(initial, g.moves);
   expect(result.ok && result.state).toEqual(g);
 });
+
+test('random game ids are two words and valid', async () => {
+  const { randomGameId, GAME_ID_PATTERN } = await import('../src/index.ts');
+  const ids = Array.from({ length: 200 }, randomGameId);
+  for (const id of ids) {
+    expect(id).toMatch(/^[a-z]+-[a-z]+$/);
+    expect(GAME_ID_PATTERN.test(id)).toBe(true);
+  }
+  expect(new Set(ids).size).toBeGreaterThan(150);
+});
