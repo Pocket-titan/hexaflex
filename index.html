@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="description" content="Play Hex, Havannah, Y, Yavalath and Cross online with a friend." />
+    <meta name="theme-color" content="#9a7bd6" />
+    <meta name="color-scheme" content="light dark" />
+    <script>
+      // Apply a saved theme choice before first paint (see src/lib/theme.ts).
+      try {
+        const t = localStorage.getItem('hexaflex:theme');
+        if (t === 'light' || t === 'dark') document.documentElement.setAttribute('data-theme', t);
+      } catch {}
+    </script>
+    <!-- ICO for Safari and older browsers, SVG where supported, touch icon for iOS home screens. -->
+    <link rel="icon" href="/hexaflex/favicon.ico" sizes="32x32" />
+    <link rel="icon" type="image/svg+xml" href="/hexaflex/icon.svg" />
+    <link rel="apple-touch-icon" href="/hexaflex/apple-touch-icon.png" />
+    <link rel="manifest" href="/hexaflex/manifest.webmanifest" />
+    <title>Hexaflex</title>
+    <script type="module" crossorigin src="/hexaflex/assets/index-C5JQs0Bw.js"></script>
+    <link rel="stylesheet" crossorigin href="/hexaflex/assets/index-C8k9wm71.css">
+  </head>
+  <body>
+    <div id="root"></div>
+  </body>
+</html>
