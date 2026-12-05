@@ -147,6 +147,11 @@ Hovers are the chattiest message, so they're throttled to 120ms; don't lower tha
   game footer gets symmetric side padding to stay clear of it.
 - `components/SetupPicker.tsx`: game and size picker (home, "not found", "no host" pages).
 - `lib/identity.ts`: player id, name, preferred ruleset, and preferred size per ruleset (localStorage, guarded).
+  **Your name is one remembered value** (`hexaflex:name`). The home page saves it on every
+  keystroke, and your chip saves it too. `useName()` (`lib/useName.ts`) keeps every view live,
+  including other tabs via the `storage` event. GamePage renames your seat whenever the remembered
+  name differs from your seat's name; your own seat is found via `playerKey(getPlayerId())`, which
+  works for spectators too.
 - **Game page layout never shifts.** The footer is one fixed-height row: actions on the left (Swap,
   Resign, or Rematch once the game ends), the status centred (a fixed line box, so the bigger "You
   win!" fits), and a balancing spacer on the right. Banners float above the footer (`.game__toasts`).

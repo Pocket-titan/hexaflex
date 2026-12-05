@@ -1,4 +1,12 @@
-import { canSwap, type GameState, MAX_NAME_LENGTH, type Player, randomGameId, type Seat } from '@hexaflex/engine';
+import {
+  canSwap,
+  type GameState,
+  MAX_NAME_LENGTH,
+  type Player,
+  playerKey,
+  randomGameId,
+  type Seat,
+} from '@hexaflex/engine';
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router';
 import { Board } from '../components/Board.tsx';
@@ -7,10 +15,11 @@ import { Chat } from '../components/Chat.tsx';
 import { Logo } from '../components/Logo.tsx';
 import { RulesButton, RulesDialog } from '../components/RulesDialog.tsx';
 import { type Setup, SetupPicker } from '../components/SetupPicker.tsx';
-import { getPreferredRuleset, getPreferredSize, setName } from '../lib/identity.ts';
+import { getPlayerId, getPreferredRuleset, getPreferredSize, setName } from '../lib/identity.ts';
 import { playerCls, playerName } from '../lib/players.ts';
 import { describeOutcome, RULESET_UI } from '../lib/rulesets.tsx';
 import { audioUnlocked, isMuted, onAudioStateChange, playTile, setMuted } from '../lib/sounds.ts';
+import { useName } from '../lib/useName.ts';
 import { TRANSPORT } from '../net/index.ts';
 import { useConnection } from '../state/connection.ts';
 
@@ -205,6 +214,15 @@ export function GamePage() {
   }, [outcome, game, you]);
   const endCelebration = useCallback(() => setCelebration(null), []);
 
+  // Your seat follows your remembered name: edits on the home page, in another tab, or on your chip.
+  const name = useName();
+  const myKey = playerKey(getPlayerId());
+  const mySeatName = seats.find(s => s.key === myKey)?.name;
+  useEffect(() => {
+    const wanted = name.trim();
+    if (mySeatName !== undefined && mySeatName !== wanted) rename(wanted);
+  }, [name, mySeatName, rename]);
+
   useEffect(() => {
     join({ game_id: id, create });
     return () => leave();
@@ -269,10 +287,8 @@ export function GamePage() {
   const ui = RULESET_UI[game.ruleset];
   const nameOf = (p: Player) => seatOf(p)?.name || playerName(p);
 
-  const renameMe = (name: string) => {
-    setName(name);
-    rename(name);
-  };
+  // Saving the name is enough: the effect above renames the seat.
+  const renameMe = (newName: string) => setName(newName);
   // Only show a player's hover while they're online.
   const peeks = Object.fromEntries(
     Object.entries(hovers).filter(([role]) => seatOf(role as Player)?.online)

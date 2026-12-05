@@ -5,7 +5,6 @@ import { Logo } from '../components/Logo.tsx';
 import { RulesDialog } from '../components/RulesDialog.tsx';
 import { type Setup, SetupPicker } from '../components/SetupPicker.tsx';
 import {
-  getName,
   getPreferredRuleset,
   getPreferredSize,
   setName,
@@ -13,10 +12,11 @@ import {
   setPreferredSize,
 } from '../lib/identity.ts';
 import { RULESET_UI } from '../lib/rulesets.tsx';
+import { useName } from '../lib/useName.ts';
 
 export function Home() {
   const navigate = useNavigate();
-  const [name, setNameState] = useState(getName);
+  const name = useName();
   const [setup, setSetup] = useState<Setup>(() => {
     const ruleset = getPreferredRuleset();
     return { ruleset, size: getPreferredSize(ruleset) };
@@ -24,7 +24,6 @@ export function Home() {
   const [showRules, setShowRules] = useState(false);
 
   const newGame = () => {
-    setName(name.trim());
     setPreferredRuleset(setup.ruleset);
     setPreferredSize(setup.ruleset, setup.size);
     navigate(`/${randomGameId()}`, { state: { create: setup } });
@@ -46,7 +45,8 @@ export function Home() {
           aria-label="Your name"
           maxLength={MAX_NAME_LENGTH}
           value={name}
-          onChange={e => setNameState(e.target.value)}
+          onChange={e => setName(e.target.value)}
+          onBlur={e => setName(e.target.value.trim())}
         />
         <SetupPicker value={setup} onChange={setSetup} sizeFor={getPreferredSize} />
         <button className="button button--primary" type="submit">

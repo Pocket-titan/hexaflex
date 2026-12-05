@@ -29,8 +29,31 @@ export function getPlayerId(): string {
   return sessionPlayerId;
 }
 
-export const getName = (): string => read('hexaflex:name') ?? '';
-export const setName = (name: string) => write('hexaflex:name', name);
+// ---------- your name: one remembered value, shared by the home page and every game ----------
+
+const NAME_KEY = 'hexaflex:name';
+const nameListeners = new Set<() => void>();
+let sessionName: string | undefined; // fallback when storage is blocked
+
+export const getName = (): string => read(NAME_KEY) ?? sessionName ?? '';
+
+/** Saves your name (on every edit) and tells everything showing it, in this tab, to update. */
+export function setName(name: string): void {
+  sessionName = name;
+  write(NAME_KEY, name);
+  for (const listener of nameListeners) listener();
+}
+
+/** Calls back when your name changes, in this tab or another one; returns an unsubscribe function. */
+export function onNameChange(callback: () => void): () => void {
+  nameListeners.add(callback);
+  const fromOtherTab = (e: StorageEvent) => e.key === NAME_KEY && callback();
+  window.addEventListener('storage', fromOtherTab);
+  return () => {
+    nameListeners.delete(callback);
+    window.removeEventListener('storage', fromOtherTab);
+  };
+}
 
 export const getPreferredRuleset = (): Ruleset => {
   const value = read('hexaflex:ruleset');
