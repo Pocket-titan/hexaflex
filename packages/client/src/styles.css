@@ -598,6 +598,21 @@ body {
 .corner-button--slot-3 {
   right: 100px;
 }
+.corner-button--slot-4 {
+  right: 144px;
+}
+/* Sound is still blocked by the browser until the first tap. */
+.corner-button.is-locked::after {
+  content: "";
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  width: 8px;
+  height: 8px;
+  background: var(--p1);
+  border-radius: 50%;
+  box-shadow: 0 0 0 2px var(--card);
+}
 .corner-button--text {
   font: inherit;
   font-size: 18px;
@@ -1357,6 +1372,10 @@ body {
   }
   .corner-button--slot-3 {
     top: 98px;
+    right: 12px;
+  }
+  .corner-button--slot-4 {
+    top: 142px;
     right: 12px;
   }
 }

@@ -44,18 +44,18 @@ if (typeof window !== 'undefined' && window.matchMedia) {
   });
 }
 
-/** Picks a theme. Choosing the device's own theme clears the override, so we follow the device again. */
+/**
+ * Picks a theme. An explicit choice always wins over the device setting and is remembered (also when
+ * it happens to match the device), so it sticks even if the device theme changes later.
+ */
 export function setTheme(theme: Theme) {
-  const root = document.documentElement;
   markSwitching();
   try {
-    if (theme === systemTheme()) localStorage.removeItem(KEY);
-    else localStorage.setItem(KEY, theme);
+    localStorage.setItem(KEY, theme);
   } catch {
     // Storage blocked: the choice still applies for this page view.
   }
-  if (theme === systemTheme()) root.removeAttribute('data-theme');
-  else root.setAttribute('data-theme', theme);
+  document.documentElement.setAttribute('data-theme', theme);
 }
 
 /** Calls back when the device theme changes; returns an unsubscribe function. */

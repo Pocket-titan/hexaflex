@@ -15,6 +15,7 @@ import {
 } from '@hexaflex/engine';
 import { create } from 'zustand';
 import { getName, getPlayerId } from '../lib/identity.ts';
+import { playTile } from '../lib/sounds.ts';
 import { createTransport, type Status, type Transport } from '../net/index.ts';
 
 type Current = { game_id: string; create?: { ruleset: Ruleset; size: number } };
@@ -131,6 +132,11 @@ export const useConnection = create<ConnectionState>((set, get) => {
                   break;
                 }
                 set({ game: result.state });
+                // Your own placements already clicked on tap; this is for everyone else's.
+                {
+                  const last = result.state.moves.at(-1);
+                  if (last && last.kind !== 'resign' && last.by !== get().you) playTile({ own: false });
+                }
                 break;
               }
               case 'seats':

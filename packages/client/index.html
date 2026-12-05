@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <meta name="description" content="Play Hex online with a friend. Connect your two sides of the board before they do." />
+    <meta name="description" content="Play Hex, Havannah, Y, Yavalath and Cross online with a friend." />
     <meta name="theme-color" content="#9a7bd6" />
     <meta name="color-scheme" content="light dark" />
     <script>
@@ -13,7 +13,11 @@
         if (t === 'light' || t === 'dark') document.documentElement.setAttribute('data-theme', t);
       } catch {}
     </script>
-    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <!-- ICO for Safari and older browsers, SVG where supported, touch icon for iOS home screens. -->
+    <link rel="icon" href="/favicon.ico" sizes="32x32" />
+    <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="manifest" href="/manifest.webmanifest" />
     <title>Hexaflex</title>
   </head>
   <body>

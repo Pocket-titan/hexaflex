@@ -159,10 +159,34 @@ Hovers are the chattiest message, so they're throttled to 120ms; don't lower tha
 - **Themes.** Light and dark, driven entirely by CSS tokens at the top of `styles.css`. Dark
   applies when the device prefers it (unless the user picked light), or when the user picked dark
   (`<html data-theme>`). **The dark block appears twice** (inside the media query and for
-  `[data-theme="dark"]`): edit both. The toggle (`components/ThemeToggle.tsx`, sun/moon,
+  `[data-theme="dark"]`): edit both. An explicit choice from the toggle is always stored and always
+  overrides the device setting, even when it matches it. The toggle (`components/ThemeToggle.tsx`, sun/moon,
   top-right) lives in `lib/theme.ts`. An inline script in `index.html` applies the choice before
   first paint. Player display names ("Purple", "Cyan") live in `lib/players.ts`. Code and CSS say
   `p1`/`p2`, never colour names. **Never hardcode colours in components or CSS rules; add a token.**
+
+## Branding and icons
+
+- `branding/`: **the logo** is `logo-hexaflex-light.svg` / `-dark.svg`: the mid-game cluster (a
+  purple chain crossing two cyan tiles) on a faint board laid out on the same grid, in each theme's
+  own palette. The solid-background icons are `icon-app-{light,dark}.svg` (padded for OS icon masks)
+  and `icon-tab-{light,dark}.svg` (nearly edge to edge, for 16–32px). PNGs are in `branding/png/`:
+  the logo at 1024, the app icon at 1024/512/192/180, the tab icon at 64/32/16. The three original
+  options (`logo-a/b/c-*`) are kept for reference. Rasterise by drawing the SVG onto a canvas, not
+  with screenshots, which corrupted the tiny sizes.
+- `packages/client/public/`: the site's icons, **all dark by default**: `favicon.ico` (16 and 32px
+  PNGs inside, for Safari and old browsers), `icon.svg` (the dark tab icon), `icon-32.png`,
+  `icon-192/512.png` and `apple-touch-icon.png` (the dark app icon), and `manifest.webmanifest`. `index.html` links them with root-absolute paths; Vite prefixes the Pages
+  base path. When the icon changes, give the files **new names**, because browsers cache favicons
+  very aggressively.
+- `client/src/lib/sounds.ts`: synthesised tile clicks (Web Audio, no files). The game uses
+  `GAME_SOUND = 'snap'`, a lowered snap with a little low body. Your own placement or swap clicks
+  instantly on tap (GamePage); other people's moves click (at nearly the same volume) when their
+  delta arrives (store), so you hear them from a background tab; the echo of your own move stays
+  silent. Browsers block audio until the first user interaction, so `installAudioUnlock()` (called
+  in `main.tsx`) starts the engine on the first pointer or key event anywhere in the app. Until
+  then the speaker button shows a dot (`.is-locked`). The speaker corner button (slot 4) mutes it, stored as
+  `hexaflex:sound`. `playClick(name, volume, tune)`: `tune` scales the pitch.
 
 ## Commands
 

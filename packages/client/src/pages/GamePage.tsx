@@ -1,5 +1,5 @@
 import { canSwap, type GameState, MAX_NAME_LENGTH, type Player, randomGameId, type Seat } from '@hexaflex/engine';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router';
 import { Board } from '../components/Board.tsx';
 import { Celebration } from '../components/Celebration.tsx';
@@ -10,6 +10,7 @@ import { type Setup, SetupPicker } from '../components/SetupPicker.tsx';
 import { getPreferredRuleset, getPreferredSize, setName } from '../lib/identity.ts';
 import { playerCls, playerName } from '../lib/players.ts';
 import { describeOutcome, RULESET_UI } from '../lib/rulesets.tsx';
+import { audioUnlocked, isMuted, onAudioStateChange, playTile, setMuted } from '../lib/sounds.ts';
 import { TRANSPORT } from '../net/index.ts';
 import { useConnection } from '../state/connection.ts';
 
@@ -96,6 +97,41 @@ function HomeButton() {
         <path d="M5 9.5V20a1 1 0 0 0 1 1h4v-6h4v6h4a1 1 0 0 0 1-1V9.5" />
       </svg>
     </Link>
+  );
+}
+
+/** Speaker button, left of home in the top-right group: turns the tile clicks on or off. */
+function SoundButton() {
+  const [muted, setMutedState] = useState(isMuted);
+  // Until the first tap, the browser blocks sound: show a small dot so it's not silently missing.
+  const unlocked = useSyncExternalStore(onAudioStateChange, audioUnlocked, () => false);
+  const locked = !muted && !unlocked;
+  return (
+    <button
+      type="button"
+      className={`corner-button corner-button--slot-4${locked ? ' is-locked' : ''}`}
+      aria-label={muted ? 'Turn sound on' : 'Turn sound off'}
+      aria-pressed={!muted}
+      title={muted ? 'Sound off' : locked ? 'Sound starts after your first tap' : 'Sound on'}
+      onClick={() => {
+        setMuted(!muted);
+        setMutedState(!muted);
+        if (muted) playTile({ own: true }); // a little confirmation that it's back on
+      }}
+    >
+      <svg
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        aria-hidden="true"
+      >
+        <path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z" />
+        {muted ? <path d="m16 9.5 5 5m0-5-5 5" /> : <path d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11" />}
+      </svg>
+    </button>
   );
 }
 
@@ -254,6 +290,7 @@ export function GamePage() {
 
   return (
     <main className="game">
+      <SoundButton />
       <HomeButton />
       <Chat messages={chat} onSend={sendChat} />
       {celebration && <Celebration key={celebration.n} kind={celebration.kind} onDone={endCelebration} />}
@@ -300,7 +337,10 @@ export function GamePage() {
           game={game}
           you={you}
           peeks={peeks}
-          onPlace={({ q, r }) => move({ kind: 'place', q, r })}
+          onPlace={({ q, r }) => {
+            playTile({ own: true });
+            move({ kind: 'place', q, r });
+          }}
           onHover={hover}
         />
       </div>
@@ -321,7 +361,10 @@ export function GamePage() {
             <button
               className="button button--small"
               type="button"
-              onClick={() => move({ kind: 'swap' })}
+              onClick={() => {
+                playTile({ own: true });
+                move({ kind: 'swap' });
+              }}
               title={ui.swapHint}
             >
               Swap

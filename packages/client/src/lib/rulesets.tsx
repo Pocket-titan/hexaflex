@@ -68,7 +68,6 @@ const SwapRule = ({ mirror = false }: { mirror?: boolean }) => (
       that stone over{mirror ? ' (mirrored to their own sides)' : ''} instead of placing one. Then the first player
       moves again.
     </li>
-    <li>In a rematch you keep your colour{mirror ? ' and your sides' : ''}; who moves first alternates.</li>
   </>
 );
 
