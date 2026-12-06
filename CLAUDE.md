@@ -144,7 +144,11 @@ Hovers are the chattiest message, so they're throttled to 120ms; don't lower tha
   name. The player's colour word is tinted (`.objective__colour--p1/p2`), and spectators get a
   neutral line.
 - `components/Chat.tsx`: floating chat button (bottom-right, unread badge) and panel. On phones the
-  game footer gets symmetric side padding to stay clear of it.
+  game footer gets symmetric side padding to stay clear of it, and the panel becomes a sheet over
+  most of the screen. It follows `visualViewport` (`--vv-top` / `--vv-height`), so iOS's keyboard
+  can't push it off screen, and it locks the page behind it (`html.chat-open`). On touch devices
+  opening the chat doesn't focus the field (that would pop the keyboard up straight away).
+  **Text fields on touch devices must be at least 16px**, or iOS zooms the page in when they get focus.
 - `components/SetupPicker.tsx`: game and size picker (home, "not found", "no host" pages).
 - `lib/identity.ts`: player id, name, preferred ruleset, and preferred size per ruleset (localStorage, guarded).
   **Your name is one remembered value** (`hexaflex:name`). The home page saves it on every

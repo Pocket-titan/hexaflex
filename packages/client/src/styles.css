@@ -699,6 +699,7 @@ body {
   margin: 0;
   padding: 4px 16px;
   overflow-y: auto;
+  overscroll-behavior: contain;
   list-style: none;
 }
 .chat__message {
@@ -1377,6 +1378,43 @@ body {
   .corner-button--slot-4 {
     top: 142px;
     right: 12px;
+  }
+}
+
+/* Touch screens: iOS zooms the page into any text field smaller than 16px when it gets focus. */
+@media (pointer: coarse) {
+  .input--small,
+  .chip__input {
+    font-size: 16px;
+  }
+}
+
+/* Phones: the chat is a sheet over most of the screen, kept inside the visible area (above the
+   keyboard) by Chat.tsx, which sets --vv-top / --vv-height from visualViewport. The page behind it
+   is locked so it can't be overscrolled. */
+@media (max-width: 600px), (orientation: landscape) and (max-height: 520px) {
+  html.chat-open,
+  html.chat-open body {
+    overflow: hidden;
+    overscroll-behavior: none;
+  }
+  .chat {
+    top: calc(var(--vv-top, 0px) + max(8px, env(safe-area-inset-top)));
+    right: max(8px, env(safe-area-inset-right));
+    bottom: auto;
+    left: max(8px, env(safe-area-inset-left));
+    z-index: 20;
+    width: auto;
+    height: calc(var(--vv-height, 100dvh) - max(8px, env(safe-area-inset-top)) - 8px);
+  }
+  .chat__header {
+    padding: 8px 8px 4px 16px;
+  }
+  .chat__message {
+    font-size: 15px;
+  }
+  .chat-toggle[aria-expanded="true"] {
+    display: none;
   }
 }
 

@@ -1,5 +1,5 @@
 import { type ChatMessage, MAX_CHAT_LENGTH } from '@hexaflex/engine';
-import { useEffect, useRef, useState } from 'react';
+import { type RefObject, useEffect, useRef, useState } from 'react';
 import { playerCls, playerName } from '../lib/players.ts';
 
 const ChatIcon = () => (
@@ -18,6 +18,38 @@ const ChatIcon = () => (
 
 const author = (m: ChatMessage) => m.name || (m.role === 'spectator' ? 'Spectator' : playerName(m.role));
 
+/** Phones and tablets: the chat opens as a sheet, and doesn't pop the keyboard up by itself. */
+const isTouch = () => typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
+
+/**
+ * While the chat is open on a touch device: lock the page behind it (no overscrolling the game), and
+ * keep the sheet inside the *visible* part of the screen. iOS doesn't shrink the page for the
+ * keyboard; it slides the page up under it instead, which pushed the header (and ×) off screen.
+ * visualViewport says what's actually visible, so the sheet follows it.
+ */
+function useSheetViewport(open: boolean, sheet: RefObject<HTMLElement | null>) {
+  useEffect(() => {
+    if (!open || !isTouch()) return;
+    const root = document.documentElement;
+    root.classList.add('chat-open');
+    const vv = window.visualViewport;
+    const fit = () => {
+      const el = sheet.current;
+      if (!el || !vv) return;
+      el.style.setProperty('--vv-top', `${vv.offsetTop}px`);
+      el.style.setProperty('--vv-height', `${vv.height}px`);
+    };
+    fit();
+    vv?.addEventListener('resize', fit);
+    vv?.addEventListener('scroll', fit);
+    return () => {
+      root.classList.remove('chat-open');
+      vv?.removeEventListener('resize', fit);
+      vv?.removeEventListener('scroll', fit);
+    };
+  }, [open, sheet]);
+}
+
 const time = (at: number) => new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
 /** Floating chat: a button bottom-right (with an unread badge) that opens a small panel. */
@@ -27,6 +59,14 @@ export function Chat({ messages, onSend }: { messages: ChatMessage[]; onSend: (t
   const [seen, setSeen] = useState(messages.length);
   const list = useRef<HTMLOListElement>(null);
   const input = useRef<HTMLInputElement>(null);
+  const sheet = useRef<HTMLElement>(null);
+  useSheetViewport(open, sheet);
+
+  // On a desktop, opening the chat means you want to type. On a phone, focusing would throw the
+  // keyboard over half the screen before you've even read the messages: tap the field for that.
+  useEffect(() => {
+    if (open && !isTouch()) input.current?.focus();
+  }, [open]);
 
   useEffect(() => {
     if (open) {
@@ -44,7 +84,7 @@ export function Chat({ messages, onSend }: { messages: ChatMessage[]; onSend: (t
     if (!text) return;
     onSend(text);
     setDraft('');
-    input.current?.focus();
+    input.current?.focus(); // keep the keyboard up for the next message
   };
 
   return (
@@ -61,7 +101,7 @@ export function Chat({ messages, onSend }: { messages: ChatMessage[]; onSend: (t
       </button>
 
       {open && (
-        <section className="chat" aria-label="Chat">
+        <section className="chat" aria-label="Chat" ref={sheet}>
           <header className="chat__header">
             <h2>Chat</h2>
             <button
@@ -98,8 +138,7 @@ export function Chat({ messages, onSend }: { messages: ChatMessage[]; onSend: (t
               value={draft}
               onChange={e => setDraft(e.target.value)}
               onKeyDown={e => e.key === 'Escape' && setOpen(false)}
-              // biome-ignore lint/a11y/noAutofocus: the user just opened the chat to type
-              autoFocus
+              enterKeyHint="send"
             />
             <button type="submit" className="button button--primary button--small" disabled={!draft.trim()}>
               Send
