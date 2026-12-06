@@ -55,7 +55,6 @@ export function Home() {
         <button className="button" type="button" onClick={() => setShowRules(true)}>
           How to play {RULESET_UI[setup.ruleset].name}
         </button>
-        <p className="hint">Start a game, then send the link to a friend.</p>
       </form>
       <RulesDialog ruleset={setup.ruleset} open={showRules} onClose={() => setShowRules(false)} />
     </main>
