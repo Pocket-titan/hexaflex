@@ -1,5 +1,5 @@
 import { boardCells, type Coord, coordKey, type GameState, type Player, type Role, RULESETS } from '@hexaflex/engine';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { boardBounds, boardEdges, hexPoints, hexToPixel, joinEdges } from '../lib/hexmath.ts';
 import { playerCls } from '../lib/players.ts';
 import { RULESET_UI } from '../lib/rulesets.tsx';
@@ -41,11 +41,23 @@ export function Board({
   const portrait = useMediaQuery('(max-width: 600px) and (orientation: portrait)');
   const showLabels = Boolean(ui.labels) && !compact;
   const [hover, setHoverState] = useState<string>();
+  const hoverRef = useRef<string>(undefined);
+  const leaveTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const setHover = (key: string | undefined, cell: Coord | null) => {
-    if (key === hover) return;
+    clearTimeout(leaveTimer.current);
+    if (key === hoverRef.current) return;
+    hoverRef.current = key;
     setHoverState(key);
     onHover?.(cell);
   };
+  // Leaving a tile clears the hover, but only after a moment: crossing the gap to the next tile
+  // shouldn't flicker (or send a pointless "nothing" hover). The svg's own pointerleave isn't enough,
+  // because the svg is a rectangle that extends well past the board's edge.
+  const leaveCell = () => {
+    clearTimeout(leaveTimer.current);
+    leaveTimer.current = setTimeout(() => setHover(undefined, null), 60);
+  };
+  useEffect(() => () => clearTimeout(leaveTimer.current), []);
 
   const { cells, edges, bounds, labels, marked } = useMemo(() => {
     const cells = boardCells(board);
@@ -128,6 +140,7 @@ export function Board({
               className={`cell cell--${state}${playable ? ' cell--playable' : ''}${dimmed ? ' cell--dimmed' : ''}${mark ? ' cell--marked' : ''}`}
               transform={`translate(${x} ${y})`}
               onPointerEnter={() => setHover(key, owner ? null : cell)}
+              onPointerLeave={leaveCell}
               onClick={playable ? () => onPlace(cell) : undefined}
             >
               <polygon className="cell__base" points={tile} transform={down(DEPTH)} />
